@@ -130,6 +130,17 @@
       },
       "version": "3a75e2820f26db809f02d7d16261d5984d4bb9b4",
       "sum": "A1OmAOQ0K6mxzhSxhlsgZ3lf2i23NqBqlH0SmKxHans="
+    },
+    {
+      "source": {
+        "git": {
+          "remote": "https://github.com/kubernetes-sigs/gateway-api.git",
+          "subdir": "config/crd"
+        }
+      },
+      "version": "e26d183dbbc1bb782b78addbd26faba03955c152",
+      "sum": "QalSalDePqCYUx424sm8aJIuBTu7GJR9LhyjXRlFRlg=",
+      "single": true
     }
   ],
   "legacyImports": false

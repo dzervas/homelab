@@ -1,0 +1,12 @@
+{
+  "apiVersion": "tanka.dev/v1alpha1",
+  "kind": "Environment",
+  "metadata": {
+    "name": "envs/gateway-api"
+  },
+  "spec": {
+    "contextNames": ["gr"],
+    "namespace": "default",
+    "applyStrategy": "server"
+  }
+}

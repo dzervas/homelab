@@ -21,7 +21,7 @@ local httpRoute = gatewayApi.v1.httpRoute;
   },
 
   // Empty Gateway - no routes attached, just listens on 80/443
-  // NOTE: Needs k apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.0/standard-install.yaml
+  // Install the Gateway API CRDs from envs/gateway-api first
   gateway: {
     apiVersion: 'gateway.networking.k8s.io/v1',
     kind: 'Gateway',
