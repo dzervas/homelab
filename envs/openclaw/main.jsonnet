@@ -75,6 +75,22 @@ local config = {
               reasoningEffortMap: { high: 'xhigh' },
             },
           },
+          {
+            id: 'inkling-2-mini',
+            name: 'Inkling 2 Mini',
+            reasoning: true,
+            input: ['text', 'image'],
+            contextWindow: 262144,
+            contextTokens: 196608,
+            compat: {
+              supportsUsageInStreaming: true,
+              supportsReasoningEffort: true,
+              maxTokensField: 'max_tokens',
+              supportsStrictMode: false,
+              // The chat template's named levels (none, minimal, low, medium, high, xhigh, max)
+              supportedReasoningEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+            },
+          },
         ],
       },
     },
@@ -110,13 +126,14 @@ local start = |||
   if [ ! -f "$OPENCLAW_CONFIG_PATH" ]; then
     install -m 600 /etc/openclaw-bootstrap/openclaw.json "$OPENCLAW_CONFIG_PATH"
   fi
-  # Refresh managed MCP entries on retained volumes without replacing user settings
+  # Refresh managed MCP servers and model providers on retained volumes without replacing user settings
   node --input-type=commonjs <<'NODE'
   const fs = require('node:fs');
   const path = process.env.OPENCLAW_CONFIG_PATH;
   const config = JSON.parse(fs.readFileSync(path, 'utf8'));
   const managed = JSON.parse(fs.readFileSync('/etc/openclaw-bootstrap/openclaw.json', 'utf8'));
   config.mcp = { ...config.mcp, servers: { ...config.mcp?.servers, ...managed.mcp.servers } };
+  config.models = { ...config.models, providers: { ...config.models?.providers, ...managed.models.providers } };
   fs.writeFileSync(path, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
   NODE
   # Restore private permissions after fsGroup handling on the retained volume

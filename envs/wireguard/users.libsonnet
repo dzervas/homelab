@@ -19,6 +19,13 @@ local userPeerAdminPolicies = dzervasPeerPolicies + [
   // Forgejo SSH
   userPolicy('10.43.0.50', 2222),
 
+  // Node SSH. srv0/srv1 by their wg0 mesh IPs (flake.nix), reached directly from the server pod.
+  // llm0 by its LAN IP, through the egress gateway in envs/traefik/llm0.libsonnet.
+  // Clients need these in their AllowedIPs too
+  userPolicy('10.20.30.150', 22),
+  userPolicy('10.20.30.151', 22),
+  userPolicy('10.13.37.130', 22),
+
   // Network devices
   userPolicy(cidr.prefix + '16', 443),
   userPolicy(cidr.prefix + '16', 22),

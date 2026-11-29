@@ -1,5 +1,5 @@
 {
-  buildGo125Module,
+  buildGoModule,
   fetchFromGitHub,
   lib,
   libseccomp,
@@ -10,7 +10,7 @@
 }: let
   versions = import ./_sysbox_versions.nix;
 in
-  buildGo125Module rec {
+  buildGoModule rec {
     pname = "sysbox-runc";
     version = lib.strings.removePrefix "v" versions.source.tag;
 
@@ -18,7 +18,7 @@ in
     modRoot = "sysbox-runc";
     subPackages = [ "." ];
     tags = [ "seccomp" "apparmor" "idmapped_mnt" ];
-    vendorHash = "sha256-8jUYuh7RJH3hiFA6xkCaxtcxmWxVnMfZRVKLxlhBPls=";
+    vendorHash = "sha256-ZtjpmZHCxvAgrzNYH4YK+Z3XPgCpcoNV+L66UjWb4cM=";
 
     nativeBuildInputs = [ pkg-config protobuf protoc-gen-go protoc-gen-go-grpc ];
     buildInputs = [ libseccomp ];

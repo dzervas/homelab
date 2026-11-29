@@ -44,6 +44,7 @@ in
         qwen-pack
         ds4-pack
         ds4-vision
+        ik2-pack
         pkgs.hipfire # `hipfire pull` into /models/hipfire
       ];
     };

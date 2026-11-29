@@ -25,7 +25,10 @@ spec:
           laptop   IN A   10.50.50.5
           pixel    IN A   10.50.50.6
           modem    IN A   10.50.50.16
-          hass    IN A    10.50.50.17
+          hass     IN A   10.50.50.17
+          llm0     IN A   10.13.37.130
+          srv0     IN A   10.20.30.150
+          srv1     IN A   10.20.30.151
           *        IN A   10.43.0.50
 
     servers:

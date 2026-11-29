@@ -1,5 +1,5 @@
 {
-  buildGo125Module,
+  buildGoModule,
   fetchFromGitHub,
   fuse3,
   lib,
@@ -12,14 +12,14 @@
 }: let
   versions = import ./_sysbox_versions.nix;
 in
-  buildGo125Module rec {
+  buildGoModule rec {
     pname = "sysbox-fs";
     version = lib.strings.removePrefix "v" versions.source.tag;
 
     src = fetchFromGitHub versions.source;
     modRoot = "sysbox-fs";
     subPackages = [ "cmd/sysbox-fs" ];
-    vendorHash = "sha256-m3VlF5fZ6agKvRZAJX9Jpokb4pmtSUMdXikzqof8bbw=";
+    vendorHash = "sha256-0Ot1lzmSC7eRauUKRmDjuScJNunW7SpoVYBxXrymczU=";
 
     nativeBuildInputs = [ makeWrapper pkg-config protobuf protoc-gen-go protoc-gen-go-grpc ];
     buildInputs = [ libseccomp ];

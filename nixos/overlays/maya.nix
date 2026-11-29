@@ -16,14 +16,14 @@
   gpuTargets ? [ "gfx1151" ],
 }:
 let
-  version = "1.1.74";
+  version = "1.1.86";
   rev = "c4effee67cb95fb4303720919b075fddf04b4e69"; # v1.1.55, for `maya --version`
 
   src = fetchFromGitHub {
     owner = "mw00";
     repo = "project-maya";
     tag = "v${version}";
-    hash = "sha256-Knwqic0NxeLag62ahma/ZzJtBc7+P5Jyhi4GAYHE68o=";
+    hash = "sha256-t0RUZyW1H7KQxTcOi6rUQdVlmzi0gYiQlhqRL2W7W6o=";
   };
 
   # The ggml Maya is built and tested against (third_party/ggml/VERSION.txt); the pack tool reads GGUFs
@@ -95,10 +95,11 @@ stdenv.mkDerivation (finalAttrs: {
     (lib.cmakeBool "GGML_AVX_VNNI" true)
   ];
 
-  # maya: GLM-5.3-Flash and Qwen3.8-Flash-Next; maya-ds4: DeepSeek-V4.1-Flash
+  # maya: GLM-5.3-Flash and Qwen3.8-Flash-Next; maya-ds4: DeepSeek-V4.1-Flash; maya-ik2: Inkling-2-Mini
   ninjaFlags = [
     "maya"
     "maya-ds4"
+    "maya-ik2"
   ];
 
   # The server finds its siblings from serve/'s parent (ROOT): keep the source tree's layout
@@ -111,6 +112,7 @@ stdenv.mkDerivation (finalAttrs: {
     cp ../data/expert-profile-*.bin $share/data/
     install -Dm755 maya $out/libexec/maya/maya
     install -Dm755 maya-ds4 $out/libexec/maya/maya-ds4
+    install -Dm755 maya-ik2 $out/libexec/maya/maya-ik2
 
     makeWrapper ${python.interpreter} $out/bin/maya-server \
       --add-flags "$share/serve/server.py --engine maya"
@@ -121,9 +123,9 @@ stdenv.mkDerivation (finalAttrs: {
   passthru = {
     inherit llamaSrc python;
 
-    # maya.py's compile_vision for HIP: maya-vision, the image encoder GLM-5.3-Flash and Qwen3.8 read
-    # pictures with (DeepSeek's engine runs its own tower). llama.cpp's mtmd at the same pinned commit
-    # as the engine's ggml, with GLM-5.3's vision tower patched in.
+    # maya.py's compile_vision for HIP: maya-vision, the image encoder GLM-5.3-Flash, Qwen3.8 and
+    # Inkling 2 read pictures with (DeepSeek's engine runs its own tower). llama.cpp's mtmd at the same
+    # pinned commit as the engine's ggml, with GLM-5.3's and Inkling 2's vision towers patched in.
     vision = stdenv.mkDerivation {
       pname = "maya-vision";
       inherit version src;
@@ -139,11 +141,12 @@ stdenv.mkDerivation (finalAttrs: {
         rocblas
       ];
 
-      # The patch edits llama.cpp's tree in place
+      # The patches edit llama.cpp's tree in place
       postPatch = ''
         cp -r ${llamaSrc} $NIX_BUILD_TOP/llama.cpp
         chmod -R u+w $NIX_BUILD_TOP/llama.cpp
         python3 tools/vision/glm5next_patch.py $NIX_BUILD_TOP/llama.cpp
+        python3 tools/vision/inkling2v_patch.py $NIX_BUILD_TOP/llama.cpp
       '';
       preConfigure = ''
         appendToVar cmakeFlags "-DLLAMA_DIR=$NIX_BUILD_TOP/llama.cpp"
@@ -240,6 +243,27 @@ stdenv.mkDerivation (finalAttrs: {
       '';
     };
 
+    # maya.py's ik2_tokenizer_step for Maya's Inkling-2-Mini GGUF: the tokenizer with thinkingmachines'
+    # own chat template (the GGUF carries the converter's, which differs), round-trip checked, in
+    # <model folder>/maya-ik2/tokenizer
+    ik2-pack = writeShellApplication {
+      name = "maya-ik2-pack";
+      runtimeInputs = [ python ];
+      text = ''
+        if [ $# -ne 1 ]; then
+          echo "usage: maya-ik2-pack <Inkling-2-Mini .gguf>" >&2
+          exit 1
+        fi
+        gguf=$(realpath "$1")
+        out="$(dirname "$gguf")/maya-ik2"
+        tools=${finalAttrs.finalPackage}/share/maya/tools
+
+        python "$tools/strata_tokenizer.py" --gguf "$gguf" --out "$out" \
+          --chat-template "$tools/ik2/chat_template.jinja" --check
+        echo "tokenizer: $out/tokenizer"
+      '';
+    };
+
     # maya.py's ds4_vision_step from unsloth's mmproj-BF16.gguf (the same vision.bin, byte for byte, as
     # from DeepSeek's checkpoint, without its range request): vision.bin + vision.json beside the mmproj.
     # maya-ds4-pack takes them from <model>/../vision.
@@ -259,7 +283,7 @@ stdenv.mkDerivation (finalAttrs: {
   };
 
   meta = {
-    description = "Runs GLM-5.3-Flash, DeepSeek-V4.1-Flash and Qwen3.8-Flash-Next with tiered expert offloading";
+    description = "Runs GLM-5.3-Flash, DeepSeek-V4.1-Flash, Qwen3.8-Flash-Next and Inkling-2-Mini with tiered expert offloading";
     homepage = "https://github.com/mw00/project-maya";
     license = lib.licenses.mit;
     mainProgram = "maya-server";

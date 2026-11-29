@@ -193,6 +193,55 @@
     };
   };
 
+  # maya.py's write_config_ik2 for Maya's Maya-L (NVFP4): the `maya-ik2` engine reading the GGUF in place.
+  # On an APU it keeps every expert in memory (~18 GB, plus 4 GiB of FP8 cache at 256K), small enough
+  # to stay loaded beside DeepSeek's ~121 GB. The folder holds tools/ik2/download.json's files: the
+  # GGUF, the drafter and the vision tower (peasantsmith/Inkling-2-Mini-Maya-GGUF), and maya-ik2-pack's
+  # tokenizer.
+  inklingDir = "/models/maya/Inkling-2-Mini";
+  inkling-maya-l = {
+    exe = "${maya}/libexec/maya/maya-ik2";
+    args = [
+      "--model"
+      "${inklingDir}/Inkling-2-Mini-Maya-L-NVFP4.gguf"
+      "--max-context"
+      "262144"
+      "--draft"
+      "${inklingDir}/dspark-Inkling-2-Mini-Q8_0.gguf"
+      # `auto` times the drafter against plain decoding at the first start, but only on requests the
+      # server writes into its own data folder, read-only here; without them the engine drafts unmeasured,
+      # so say it outright (`off` to compare by hand).
+      "--drafting"
+      "on"
+    ];
+    cwd = mayaShare;
+    tokenizer = "${inklingDir}/maya-ik2/tokenizer";
+    model_name = "inkling-2-mini";
+    backend = "hip";
+    gpu = [ 0 ];
+    # thinkingmachines' generation_config. Effort for requests that name none: `low` (0.2) instead of the
+    # template's `high` (0.9), the quick model's whole point; requests still pick their own.
+    sampling = {
+      temperature = 1.0;
+      top_p = 1.0;
+    };
+    reasoning_effort = "low";
+    env = {
+      IK2_KV = "fp8";
+      # The prompt GEMMs' measured hipBLASLt kernels; the default store is lt-picks.txt beside the
+      # read-only GGUF, so every start would measure them again
+      IK2_LT_STORE = "${slotDir}/ik2-lt-picks.txt";
+
+      IK2_SESSION_CACHE_GB = "16";
+    };
+    # ik2_vision_step: no text model, the server writes the template's picture markers itself
+    vision = {
+      exe = mayaVision;
+      mmproj = "${inklingDir}/mmproj-Inkling-2-Mini-BF16.gguf";
+      gpu = true;
+    };
+  };
+
   # hipfire's serve with this box's model folder. Its state (serve.pid, kernel cache, verified-file
   # records) goes to $HOME/.hipfire, the sandbox's writable cache dir. Session state stays in RAM:
   # the session cache's disk tier is off by default and parked multi-slot sessions spill to
@@ -211,5 +260,6 @@ in buildEnv {
     (writeTextDir "etc/maya/glm-5.3-flash-maya-m.json" (builtins.toJSON glm-maya-m))
     (writeTextDir "etc/maya/qwen3.8-flash-next-ud-iq2_xs.json" (builtins.toJSON qwen-ud-iq2_xs))
     (writeTextDir "etc/maya/deepseek-v4.1-flash-maya-xs.json" (builtins.toJSON deepseek-maya-xs))
+    (writeTextDir "etc/maya/inkling-2-mini-maya-l.json" (builtins.toJSON inkling-maya-l))
   ];
 }

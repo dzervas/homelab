@@ -6,16 +6,16 @@
   stdenv,
 }: rustPlatform.buildRustPackage (finalAttrs: {
   pname = "rustanka";
-  version = "0.3.0";
+  version = "0.3.1";
 
   src = fetchFromGitHub {
     owner = "grafana";
     repo = "rustanka";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-desRBEp2jibfYvxCUQSe6v3wG8uX7/zu/dphglp7AS8=";
+    hash = "sha256-Zby9wE6+WF5zXCX7KtJEQ1i0Q+g6g9Za03tLNXrycG4=";
   };
 
-  cargoHash = "sha256-M0khkhQwpz/le5nhfX6yy9iIscYPGvwhuTaWLj7OaJY=";
+  cargoHash = "sha256-iWFyDOBtgA2Osu6AGAlGdpuK3ESouKBFpT86wvwhzlw=";
 
   # build.rs only trusts a non-placeholder Cargo version, otherwise it shells out to git.
   # Upstream's release workflow stamps the tag in the same way.

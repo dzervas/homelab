@@ -33,16 +33,22 @@ local address = '10.13.37.130';
       + endpointSlice.withPorts([endpointPort.withName('https') + endpointPort.withPort(443) + endpointPort.withProtocol('TCP')]),
 
     // Only home nodes can reach the LAN: the cloud nodes route just the wg0 node IPs. Traefik pods
-    // tunnel there and leave SNATed to the gateway's default-route address. With several matches
-    // Cilium uses the first node by name (srv0), with no failover if it goes down
+    // (HTTPS) and the users wireguard server (admin SSH, envs/wireguard/users.libsonnet) tunnel there
+    // and leave SNATed to the gateway's default-route address. With several matches Cilium uses the
+    // first node by name (srv0), with no failover if it goes down
     egressGatewayPolicy:
       egressGatewayPolicy.new(name)
-      + egressGatewayPolicy.spec.withSelectors([{
-        podSelector: { matchLabels: {
+      + egressGatewayPolicy.spec.withSelectors([
+        { podSelector: { matchLabels: {
           'io.kubernetes.pod.namespace': 'traefik',
           'app.kubernetes.io/name': 'traefik',
-        } },
-      }])
+        } } },
+        { podSelector: { matchLabels: {
+          'io.kubernetes.pod.namespace': 'wireguard',
+          app: 'wireguard',
+          instance: 'users',
+        } } },
+      ])
       + egressGatewayPolicy.spec.withDestinationCIDRs(['%s/32' % address])
       + egressGatewayPolicy.spec.egressGateway.nodeSelector.withMatchLabels({ provider: 'homelab' }),
 
