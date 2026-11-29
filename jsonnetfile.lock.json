@@ -8,7 +8,7 @@
           "subdir": "ksonnet-util"
         }
       },
-      "version": "29105ceda225ca384834445a5b84a813aac7de00",
+      "version": "05c398b4b1686af45bbf63913897688557c30671",
       "sum": "0y3AFX9LQSpfWTxWKSwoLgbt0Wc9nnCwhMH2szKzHv0="
     },
     {
@@ -18,7 +18,7 @@
           "subdir": "tanka-util"
         }
       },
-      "version": "29105ceda225ca384834445a5b84a813aac7de00",
+      "version": "05c398b4b1686af45bbf63913897688557c30671",
       "sum": "ShSIissXdvCy1izTCDZX6tY7qxCoepE5L+WJ52Hw7ZQ="
     },
     {
@@ -95,11 +95,11 @@
       "source": {
         "git": {
           "remote": "https://github.com/jsonnet-libs/k8s-libsonnet.git",
-          "subdir": "1.33"
+          "subdir": "1.35"
         }
       },
-      "version": "18e7a26f0699cb8b006494f40b93ddd06d33b299",
-      "sum": "sVMXNOcDlHvd1mNvDP3VCV1+5JzExEIlyWuzfpenFRw="
+      "version": "f66023fcddc92e89c3e81bd49c1f528a984505ef",
+      "sum": "B+1kudlxnkbH6warwOHHh+gmADl2w5VFJQ5D0SxcO6M="
     },
     {
       "source": {
@@ -118,8 +118,8 @@
           "subdir": ""
         }
       },
-      "version": "91d2d9355cbef02035d84e54ac6bebcf9d29afa7",
-      "sum": "J7eMYFgmlTD3eX+ZZJw6T3c9XnHiti9Jqe6oviJ9VWo="
+      "version": "77fa171eeb3922dcb99ee2f9b93681fe33b9089c",
+      "sum": "e6dHMjUmywj+oMIpA6bwj5YDpnOfpinyorM4DhMP9zg="
     },
     {
       "source": {

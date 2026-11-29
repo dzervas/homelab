@@ -36,15 +36,13 @@ repositories:
     url: oci://ghcr.io/n8n-io/n8n-sandbox-service
   - name: external-dns
     url: https://kubernetes-sigs.github.io/external-dns/
-  - name: hermeum
-    url: oci://ghcr.io/hermeum/charts
   - name: kedacore
     url: https://kedacore.github.io/charts
   - name: itzg
     url: https://itzg.github.io/minecraft-server-charts/
 requires:
   - chart: prometheus/prometheus-operator-crds
-    version: 30.0.0
+    version: 33.0.2
   - chart: bitnami/postgresql
     version: 12.1.5
   - chart: gemini/gemini
@@ -54,29 +52,27 @@ requires:
   - chart: dzervas/magicentry
     version: 0.8.12
   - chart: grafana/k8s-monitoring
-    version: 4.5.0
+    version: 4.6.2
   - chart: jetstack/cert-manager
-    version: v1.21.1
+    version: v1.21.3
   - chart: external-secrets/external-secrets
-    version: 2.10.0
+    version: 2.15.0
   - chart: cilium/cilium
-    version: 1.20.1
+    version: 1.20.5
   - chart: traefik/traefik
-    version: 41.0.0
+    version: 43.0.0
   - chart: longhorn/longhorn
     version: 1.13.0
   - chart: cloudnative-pg/cloudnative-pg
-    version: 0.29.0
+    version: 0.29.2
   - chart: nccloud/wireguard-operator
-    version: 0.3.0
+    version: 0.4.1
   - chart: n8n-sandbox/n8n-sandbox-service
     version: 0.10.4
   - chart: external-dns/external-dns
-    version: 1.22.0
-  - chart: hermeum/hermes-agent-operator
-    version: 0.5.3
+    version: 1.24.0
   - chart: kedacore/keda
-    version: 2.21.0
+    version: 2.21.1
   - chart: itzg/minecraft
-    version: 5.3.1
+    version: 5.4.0
 version: 1

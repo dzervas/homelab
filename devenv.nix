@@ -45,7 +45,7 @@ in {
     tk-update-check.exec = ''
       echo "This is going to take some time..."
       echo
-      tk tool charts version-check | \
+      rtk tool charts version-check | \
       jq -r 'map(
       .name + " " + .current_version + (
       if .current_version ==  .latest_version.version then

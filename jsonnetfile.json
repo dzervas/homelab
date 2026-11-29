@@ -77,7 +77,7 @@
       "source": {
         "git": {
           "remote": "https://github.com/jsonnet-libs/k8s-libsonnet.git",
-          "subdir": "1.33"
+          "subdir": "1.35"
         }
       },
       "version": "main"
