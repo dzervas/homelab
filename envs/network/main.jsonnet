@@ -144,7 +144,6 @@ local ciliumClusterwideNetworkPolicy = cilium.cilium.v2.ciliumClusterwideNetwork
             'keda.sh',
             'longhorn.io',
             'monitoring.coreos.com',
-            'monitoring.grafana.com',
             'operator.victoriametrics.com',
             'postgresql.cnpg.io',
             'snapshot.storage.k8s.io',

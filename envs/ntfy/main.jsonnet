@@ -14,13 +14,50 @@ local roleBinding = k.rbac.v1.roleBinding;
 
 local namespace = 'ntfy';
 local domain = 'ntfy.vpn.dzerv.art';
-local authReader = 'ntfy-hermes-auth-reader';
 local users = [
-  { name: 'dzervas', access: ['hermes:ro', 'forgejo:ro'] },
+  { name: 'dzervas', access: ['hermes:ro', 'forgejo:ro', 'alerts:ro'] },
   // Hermes' adapter always subscribes; isolate that stream from outgoing notifications
   { name: 'hermes', access: ['hermes:wo', 'hermes-in:ro'] },
   { name: 'forgejo', access: ['forgejo:wo'] },
+  // envs/victoriametrics vmalertmanager
+  { name: 'alertmanager', access: ['alerts:wo'] },
 ];
+
+// Lets ESO in consumerNamespace copy only ntfy-<user>-auth, through a reader that can get nothing else
+local authShare(user, consumerNamespace) = {
+  local reader = 'ntfy-%s-auth-reader' % user,
+  local secret = 'ntfy-%s-auth' % user,
+
+  serviceAccount:
+    serviceAccount.new(reader)
+    + serviceAccount.withAutomountServiceAccountToken(false),
+
+  role:
+    role.new(reader)
+    + role.withRules([
+      { apiGroups: [''], resources: ['secrets'], resourceNames: [secret], verbs: ['get'] },
+      { apiGroups: ['authorization.k8s.io'], resources: ['selfsubjectrulesreviews'], verbs: ['create'] },
+    ]),
+
+  roleBinding:
+    roleBinding.new(reader)
+    + roleBinding.roleRef.withApiGroup('rbac.authorization.k8s.io')
+    + roleBinding.roleRef.withKind('Role')
+    + roleBinding.roleRef.withName(reader)
+    + roleBinding.withSubjects([{ kind: 'ServiceAccount', name: reader, namespace: namespace }]),
+
+  store:
+    clusterSecretStore.new(secret)
+    + { spec+: { conditions: [{ namespaces: [consumerNamespace] }] } }
+    + clusterSecretStore.spec.provider.kubernetes.withRemoteNamespace(namespace)
+    + clusterSecretStore.spec.provider.kubernetes.server.withUrl('https://kubernetes.default.svc')
+    + clusterSecretStore.spec.provider.kubernetes.server.caProvider.withType('ConfigMap')
+    + clusterSecretStore.spec.provider.kubernetes.server.caProvider.withName('kube-root-ca.crt')
+    + clusterSecretStore.spec.provider.kubernetes.server.caProvider.withKey('ca.crt')
+    + clusterSecretStore.spec.provider.kubernetes.server.caProvider.withNamespace(namespace)
+    + clusterSecretStore.spec.provider.kubernetes.auth.serviceAccount.withName(reader)
+    + clusterSecretStore.spec.provider.kubernetes.auth.serviceAccount.withNamespace(namespace),
+};
 
 {
   // Upstream only lists third-party Helm charts: https://docs.ntfy.sh/install/#helm
@@ -82,6 +119,49 @@ local users = [
         |||,
         priority: '{{ if eq .action "failure" }}4{{ else }}3{{ end }}',
       }),
+
+      // Overrides ntfy's built-in alertmanager template. vmalertmanager groups by severity and caps
+      // max_alerts, so commonLabels.severity is set and the message stays under ntfy's 4096 bytes
+      'alertmanager.yml': std.manifestYamlDoc({
+        title: |||-
+          {{- $severity := .commonLabels.severity | default "" -}}
+          {{- if eq .status "resolved" }}✅
+          {{- else if eq $severity "critical" }}🔥
+          {{- else if eq $severity "warning" }}⚠️
+          {{- else }}ℹ️{{ end }} {{ .groupLabels.alertname | default "Alerts" }}
+          {{- with .commonLabels.namespace }} in {{ . }}{{ end }}
+          {{- if gt (len .alerts) 1 }} ({{ len .alerts }}){{ end }}
+        |||,
+        // One line per alert; details are a tap away (click in envs/victoriametrics' webhook URL)
+        // Upstream summaries name targets by instance, which for pods is just their IP:port, and
+        // generic ones ("An API server instance is unreachable.") name none, so alerts look identical
+        message: |||
+          {{- range .alerts }}
+          {{- $summary := coalesce .annotations.summary .labels.alertname }}
+          {{- /* On kube-state-metrics alerts about non-pods, pod is the exporter itself */}}
+          {{- $pod := .labels.pod }}
+          {{- if eq (.labels.container | default "") "kube-state-metrics" }}{{ $pod = "" }}{{ end }}
+          {{- if and .labels.instance $pod }}
+          {{- $summary = replace .labels.instance $pod $summary }}
+          {{- end }}
+          {{- $target := coalesce .labels.job_name .labels.cronjob .labels.deployment .labels.statefulset .labels.daemonset .labels.persistentvolumeclaim $pod .labels.node .labels.instance "" }}
+          {{- if and $target (not (contains $target $summary)) }}
+          {{- $summary = printf "%s (%s)" $summary $target }}
+          {{- end }}
+          {{ if eq .status "firing" }}🔴{{ else }}🟢{{ end }} {{ $summary }}
+          {{- end }}
+          {{- if .truncatedAlerts }}
+          …and {{ .truncatedAlerts }} more
+          {{- end }}
+        |||,
+        priority: |||-
+          {{- $severity := .commonLabels.severity | default "" -}}
+          {{- if eq .status "resolved" }}2
+          {{- else if eq $severity "critical" }}5
+          {{- else if eq $severity "warning" }}4
+          {{- else }}3{{ end }}
+        |||,
+      }),
     }),
 
   // ntfy requires tk_ plus exactly 29 alphanumeric characters
@@ -129,36 +209,9 @@ local users = [
       + esPushSecret.spec.data.match.remoteRef.withProperty('password'),
     ]),
 
-  // ESO copies only Hermes' credential across namespaces; no access to the reader's token
-  authReaderServiceAccount:
-    serviceAccount.new(authReader)
-    + serviceAccount.withAutomountServiceAccountToken(false),
-
-  authReaderRole:
-    role.new(authReader)
-    + role.withRules([
-      { apiGroups: [''], resources: ['secrets'], resourceNames: ['ntfy-hermes-auth'], verbs: ['get'] },
-      { apiGroups: ['authorization.k8s.io'], resources: ['selfsubjectrulesreviews'], verbs: ['create'] },
-    ]),
-
-  authReaderRoleBinding:
-    roleBinding.new(authReader)
-    + roleBinding.roleRef.withApiGroup('rbac.authorization.k8s.io')
-    + roleBinding.roleRef.withKind('Role')
-    + roleBinding.roleRef.withName(authReader)
-    + roleBinding.withSubjects([{ kind: 'ServiceAccount', name: authReader, namespace: namespace }]),
-
-  authStore:
-    clusterSecretStore.new('ntfy-hermes-auth')
-    + { spec+: { conditions: [{ namespaces: ['hermes'] }] } }
-    + clusterSecretStore.spec.provider.kubernetes.withRemoteNamespace(namespace)
-    + clusterSecretStore.spec.provider.kubernetes.server.withUrl('https://kubernetes.default.svc')
-    + clusterSecretStore.spec.provider.kubernetes.server.caProvider.withType('ConfigMap')
-    + clusterSecretStore.spec.provider.kubernetes.server.caProvider.withName('kube-root-ca.crt')
-    + clusterSecretStore.spec.provider.kubernetes.server.caProvider.withKey('ca.crt')
-    + clusterSecretStore.spec.provider.kubernetes.server.caProvider.withNamespace(namespace)
-    + clusterSecretStore.spec.provider.kubernetes.auth.serviceAccount.withName(authReader)
-    + clusterSecretStore.spec.provider.kubernetes.auth.serviceAccount.withNamespace(namespace),
+  // ESO copies only these credentials across namespaces; no access to the readers' tokens
+  hermesAuthShare: authShare('hermes', 'hermes'),
+  alertmanagerAuthShare: authShare('alertmanager', 'victoriametrics'),
 
   ingress: netpol.onlyFromNamespaces('ntfy-ingress', namespace, { 'app.kubernetes.io/name': 'ntfy' }, ['traefik'], [
     {
@@ -167,6 +220,10 @@ local users = [
     },
     {
       fromEndpoints: [{ matchLabels: { 'k8s:io.kubernetes.pod.namespace': 'forgejo', 'app.kubernetes.io/name': 'forgejo' } }],
+      toPorts: [{ ports: [{ port: '8080', protocol: 'TCP' }] }],
+    },
+    {
+      fromEndpoints: [{ matchLabels: { 'k8s:io.kubernetes.pod.namespace': 'victoriametrics', 'app.kubernetes.io/name': 'vmalertmanager' } }],
       toPorts: [{ ports: [{ port: '8080', protocol: 'TCP' }] }],
     },
   ]),

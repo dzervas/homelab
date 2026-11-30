@@ -75,6 +75,10 @@ in
             # Production Woodpecker CEL mutation is disabled by default in Kubernetes 1.35
             "--feature-gates=MutatingAdmissionPolicy=true"
             "--runtime-config=admissionregistration.k8s.io/v1beta1=true"
+
+            # Per-resource histograms that no bundled rule or dashboard reads. With ~160 resource types
+            # they made up ~40% of /metrics and pushed fra0/fra1 past vmagent's 16MiB scrape limit
+            "--disabled-metrics=etcd_request_duration_seconds,apiserver_request_body_size_bytes,apiserver_watch_list_duration_seconds,apiserver_watch_cache_read_wait_seconds,apiserver_response_sizes,apiserver_watch_events_sizes"
           ];
 
           enable-servicelb = false;

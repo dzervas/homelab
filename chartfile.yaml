@@ -42,6 +42,8 @@ repositories:
     url: https://kedacore.github.io/charts
   - name: itzg
     url: https://itzg.github.io/minecraft-server-charts/
+  - name: open-telemetry
+    url: https://open-telemetry.github.io/opentelemetry-helm-charts
 requires:
   - chart: prometheus/prometheus-operator-crds
     version: 33.0.2
@@ -81,4 +83,6 @@ requires:
     version: 2.21.1
   - chart: itzg/minecraft
     version: 5.4.0
+  - chart: open-telemetry/opentelemetry-collector
+    version: 0.183.2
 version: 1

@@ -1,5 +1,6 @@
 _final: prev: {
   audiocpp = prev.callPackage ./audiocpp.nix {};
+  gvisor = prev.callPackage ./gvisor.nix {};
   hipfire = prev.callPackage ./hipfire.nix {};
   maya = prev.callPackage ./maya.nix {};
   sysbox-mgr = prev.callPackage ./sysbox-mgr.nix {};

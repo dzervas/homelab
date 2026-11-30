@@ -1,21 +1,22 @@
+local anomaly = import './anomaly.libsonnet';
+local common = import './common.libsonnet';
+local rules = import './rules.libsonnet';
+local externalSecrets = import 'external-secrets.libsonnet';
 local tk = import 'github.com/grafana/jsonnet-libs/tanka-util/main.libsonnet';
 local ingress = import 'helpers/ingress.libsonnet';
 local k = import 'k.libsonnet';
 local vm = import 'victoria-metrics-operator-libsonnet/0.63/main.libsonnet';
 
+local externalSecret = externalSecrets.nogroup.v1.externalSecret;
 local networkPolicy = k.networking.v1.networkPolicy;
 local vmNodeScrape = vm.operator.v1beta1.vmNodeScrape;
 local helm = tk.helm.new(std.thisFile);
 
-local namespace = 'victoriametrics';
+local namespace = common.namespace;
+local enterprise = common.enterprise;
+// Shared by envs/ntfy (user alertmanager, publish-only on the alerts topic)
+local ntfyAuth = 'ntfy-alertmanager-auth';
 local versions = std.parseYaml(importstr '../../charts/victoria-metrics-k8s-stack/values.yaml').global.versions;
-
-// Since v1.156 enterprise components only need the ESA accepted (-eula), no license key
-// The chart only appends -enterprise to the tag when a (deprecated) license key is set
-local enterprise(version) = {
-  image: { tag: version + '-enterprise' },
-  license: { acceptEULA: true },
-};
 
 // Grafana itself lives in envs/grafana
 local grafanaAccess(name, selector) =
@@ -58,8 +59,69 @@ local nodeScrape(name, port, job) =
         },
         ingress: ingress.hostList('metrics.vpn.dzerv.art'),
       },
-      vmagent: { spec: enterprise(versions.metrics) },
+      vmagent: {
+        spec: enterprise(versions.metrics) {
+          // Operator defaults, except the CPU limit: 200m throttled ~27% of periods on gr0
+          resources: {
+            requests: { cpu: '50m', memory: '200Mi' },
+            limits: { cpu: '500m', memory: '500Mi' },
+          },
+        },
+      },
       vmalert: { spec: enterprise(versions.metrics) },
+
+      alertmanager: {
+        spec: { secrets: [ntfyAuth] },
+        config: {
+          route: {
+            receiver: 'ntfy',
+            // severity keeps each notification single-severity for the ntfy template's priority
+            group_by: ['alertgroup', 'alertname', 'severity'],
+            group_wait: '30s',
+            group_interval: '5m',
+            repeat_interval: '1d',
+            routes: [
+              // Watchdog always fires (dead man's switch) and InfoInhibitor only feeds inhibit_rules
+              { matchers: ['severity="none"'], receiver: 'blackhole' },
+            ],
+          },
+          // As in the chart's commented example, minus the cluster label we don't set
+          inhibit_rules: [
+            {
+              source_matchers: ['severity="critical"'],
+              target_matchers: ['severity=~"warning|info"'],
+              equal: ['namespace', 'alertname'],
+            },
+            {
+              source_matchers: ['severity="warning"'],
+              target_matchers: ['severity="info"'],
+              equal: ['namespace', 'alertname'],
+            },
+            {
+              source_matchers: ['alertname="InfoInhibitor"'],
+              target_matchers: ['severity="info"'],
+              equal: ['namespace'],
+            },
+          ],
+          receivers: [
+            { name: 'blackhole' },
+            {
+              name: 'ntfy',
+              webhook_configs: [{
+                // Formatted by the alertmanager template in envs/ntfy
+                // click (URL-encoded): tapping the notification opens
+                // https://grafana.vpn.dzerv.art/alerting/groups?alertmanager=Alertmanager
+                url: 'http://ntfy.ntfy.svc.cluster.local.:8080/alerts?template=alertmanager&click=https%3A%2F%2Fgrafana.vpn.dzerv.art%2Falerting%2Fgroups%3Falertmanager%3DAlertmanager',
+                send_resolved: true,
+                max_alerts: 10,
+                http_config: {
+                  authorization: { credentials_file: '/etc/vm/secrets/%s/token' % ntfyAuth },
+                },
+              }],
+            },
+          ],
+        },
+      },
       // vmalert's datasource proxy, created because logs are enabled
       internal: { vmauth: { spec: enterprise(versions.metrics) } },
 
@@ -103,6 +165,28 @@ local nodeScrape(name, port, job) =
       defaultRules: {
         sources: {
           'node-exporter': { enabled: true },
+        },
+        // Replaced in rules.libsonnet
+        rules: {
+          etcdMemberCommunicationSlow: { enabled: false },
+          'node:node_num_cpu:sum': { enabled: false },
+        },
+      },
+
+      // As the chart's endpoint, plus max_scrape_size: fra0/fra1's /metrics was over vmagent's 16MiB default.
+      // nixos/rke2/config.nix now disables the biggest unused histograms; drop this override if
+      // scrape_response_size_bytes{job="apiserver"} stays well under 16MiB afterwards
+      kubeApiServer: {
+        vmScrape: {
+          spec: {
+            endpoints: [{
+              bearerTokenFile: '/var/run/secrets/kubernetes.io/serviceaccount/token',
+              port: 'https',
+              scheme: 'https',
+              tlsConfig: { caFile: '/var/run/secrets/kubernetes.io/serviceaccount/ca.crt', serverName: 'kubernetes' },
+              max_scrape_size: '64MiB',
+            }],
+          },
         },
       },
 
@@ -174,6 +258,16 @@ local nodeScrape(name, port, job) =
       },
     ]),
 
+  ntfyAuth:
+    externalSecret.new(ntfyAuth)
+    + externalSecret.metadata.withNamespace(namespace)
+    + externalSecret.spec.secretStoreRef.withKind('ClusterSecretStore')
+    + externalSecret.spec.secretStoreRef.withName(ntfyAuth)
+    + externalSecret.spec.withData([{
+      secretKey: 'token',
+      remoteRef: { key: ntfyAuth, property: 'token' },
+    }]),
+
   nodeExporterScrape:
     nodeScrape('nixos-node-exporter', '9100', 'node-exporter')
     + vmNodeScrape.spec.withInterval('30s')
@@ -185,7 +279,51 @@ local nodeScrape(name, port, job) =
       },
     ]),
 
+  // vlagent only collects container logs (https://github.com/VictoriaMetrics/VictoriaLogs/issues/968)
+  kubernetesEvents: helm.template('kubernetes-events', '../../charts/opentelemetry-collector', {
+    namespace: namespace,
+    values: {
+      mode: 'deployment',
+      image: { repository: 'otel/opentelemetry-collector-k8s' },
+      presets: { kubernetesEvents: { enabled: true, useK8sEventsReceiver: true } },
+      resources: {
+        requests: { cpu: '10m', memory: '64Mi' },
+        limits: { memory: '256Mi' },
+      },
+      // Only the events pipeline: drop the chart's default OTLP/Jaeger/Zipkin listeners
+      ports: {
+        otlp: { enabled: false },
+        'otlp-http': { enabled: false },
+        'jaeger-compact': { enabled: false },
+        'jaeger-thrift': { enabled: false },
+        'jaeger-grpc': { enabled: false },
+        zipkin: { enabled: false },
+      },
+      // Nothing listens anymore, and a Service without ports is invalid
+      service: { enabled: false },
+      config: {
+        receivers: { otlp: null, jaeger: null, zipkin: null, prometheus: null },
+        exporters: {
+          'otlphttp/victorialogs': {
+            logs_endpoint: common.vlsingleUrl + '/insert/opentelemetry/v1/logs',
+            // Every involved object's uid/resource_version is a resource attribute, which would make a stream each
+            headers: { 'VL-Stream-Fields': 'k8s.namespace.name,k8s.object.kind' },
+          },
+        },
+        service: {
+          pipelines: {
+            logs: { receivers: [], exporters: ['otlphttp/victorialogs'] },
+            metrics: null,
+            traces: null,
+          },
+        },
+      },
+    },
+  }),
+
   smartctlExporterScrape:
     nodeScrape('nixos-smartctl-exporter', '9633', 'smartctl')
-    + vmNodeScrape.spec.withInterval('1m'),
-}
+    + vmNodeScrape.spec.withInterval('1m')
+    // Only nodes with SMART-capable disks run the exporter (nixos/rke2/metrics.nix)
+    + vmNodeScrape.spec.selector.withMatchLabels({ 'smartctl-exporter': 'running' }),
+} + rules + anomaly

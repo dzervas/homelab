@@ -29,6 +29,7 @@ local domain = 'grafana.vpn.dzerv.art';
         tag: 'latest',
         pullSecrets: ['ghcr-cluster-secret'],
       },
+      env: { GF_ENTERPRISE_APP_URL: 'https://' + domain + '/' },
 
       persistence: { enabled: true, storageClassName: 'longhorn-throwaway' },
 
@@ -42,6 +43,27 @@ local domain = 'grafana.vpn.dzerv.art';
         'victoriametrics-logs-datasource',
         'victoriametrics-metrics-datasource',
       ],
+      // Downloaded from grafana.com by the chart's init container
+      dashboardProviders: {
+        'dashboardproviders.yaml': {
+          apiVersion: 1,
+          providers: [{
+            name: 'default',
+            orgId: 1,
+            folder: '',
+            type: 'file',
+            disableDeletion: true,
+            options: { path: '/var/lib/grafana/dashboards/default' },
+          }],
+        },
+      },
+      dashboards: {
+        default: {
+          // smartctl_exporter (NixOS, envs/victoriametrics). Its Power on Time panel is hardcoded to the author's instance
+          smartctl: { gnetId: 20204, revision: 1, datasource: [{ name: 'DS_PROMETHEUS', value: 'VictoriaMetrics' }] },
+        },
+      },
+
       imageRenderer: {
         enabled: true,
         // Fixes a bug with the resulting URL returned to the UI

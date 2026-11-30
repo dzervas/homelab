@@ -1,7 +1,10 @@
 local tk = import 'github.com/grafana/jsonnet-libs/tanka-util/main.libsonnet';
 local affinity = import 'helpers/affinity.libsonnet';
 local k = import 'k.libsonnet';
+local vm = import 'victoria-metrics-operator-libsonnet/0.63/main.libsonnet';
 local helm = tk.helm.new(std.thisFile);
+
+local vmRule = vm.operator.v1beta1.vmRule;
 
 local metricsFilter = import 'metrics-filter.libsonnet';
 local shared = import './shared.libsonnet';
@@ -29,4 +32,28 @@ local namespace = 'cnpg-system';
         },
       },
     }), 'up|scrape_samples_scraped|cnpg_.*'),
+
+  alerts:
+    vmRule.new('cnpg')
+    + vmRule.metadata.withNamespace(namespace)
+    + vmRule.spec.withGroups([{
+      name: 'cnpg',
+      rules: [{
+        alert: 'CNPGReplicationBroken',
+        // Physical slot on the primary is inactive (replica not streaming) and/or retains > 1 GiB of WAL
+        expr: |||
+          max by (namespace, job, pod, slot_name) (
+            (cnpg_pg_replication_slots_active == bool 0)
+            + (cnpg_pg_replication_slots_pg_wal_lsn_diff > bool 1073741824)
+          ) and on (namespace, pod) (cnpg_pg_replication_in_recovery == 0)
+          > 0
+        |||,
+        'for': '15m',
+        labels: { severity: 'critical' },
+        annotations: {
+          summary: 'CNPG {{ $labels.job }}: replica slot {{ $labels.slot_name }} on primary {{ $labels.pod }} is inactive or retaining too much WAL',
+          description: "The primary's physical replication slot for a replica is inactive (replica not streaming) and/or retains more than 1 GiB of WAL (replica far behind). Retained WAL grows until max_slot_wal_keep_size invalidates the slot (replica then needs `kubectl cnpg destroy <cluster> <n>` to re-clone) or the primary's volume fills. Check `kubectl cnpg status` and the replica's logs.",
+        },
+      }],
+    }]),
 } + shared
