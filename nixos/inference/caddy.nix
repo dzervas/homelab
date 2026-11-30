@@ -1,4 +1,9 @@
-{ lib, ... }: let
+{
+  inferenceEngines,
+  lib,
+  pkgs,
+  ...
+}: let
   # One key per client, so a single one can be revoked. Each reads LLM0_KEY_<NAME> from
   # environmentFile (a 32-byte hex key: openssl rand -hex 32); changing it needs a caddy restart,
   # since {env.*} is read from the process environment
@@ -8,6 +13,33 @@
     "openclaw"
   ];
   apiKeys = map (client: "{env.API_KEY_${lib.toUpper client}}") apiKeyClients;
+
+  # pi's llama.cpp provider (/login llama.cpp with https://llm0.dzerv.art) discovers models from a
+  # llama.cpp router's GET /models and GET /props?model=, then infers through /v1/chat/completions.
+  # llama-swap's own /models lacks what pi needs to list a model that isn't running, and its /props
+  # would start the model it names, so both are answered from here.
+  llamaRouter = pkgs.linkFarm "llm0-llama-router" {
+    "models.json" = pkgs.writeText "models.json" (builtins.toJSON {
+      object = "list";
+      data = map (model: {
+        inherit (model) id;
+        object = "model";
+        owned_by = "llama-swap";
+        # pi only lists loaded (or sleeping) models and only reads a loaded one's /props. llama-swap
+        # starts any of them on its first request anyway.
+        status.value = "loaded";
+        meta.n_ctx = model.context;
+        architecture = {
+          input_modalities = ["text" "image"]; # all four read pictures (DeepSeek's engine with its own tower)
+          output_modalities = ["text"];
+        };
+      }) inferenceEngines.catalog;
+    });
+    # pi only checks whether the template mentions enable_thinking: if so it toggles thinking with
+    # chat_template_kwargs.enable_thinking, which every Maya engine honours. A request that sends it skips
+    # the run config's reasoning_effort, so thinking on means the template's default level.
+    "props.json" = pkgs.writeText "props.json" (builtins.toJSON {chat_template = "enable_thinking";});
+  };
 in {
   services.caddy = {
     enable = true;
@@ -31,10 +63,15 @@ in {
 
       # Only the inference routes llama-swap runs its per-model body filters on (setParams in
       # /llama-swap/config.yaml forces the engines' retention flags off). Everything else - llama-swap's
-      # UI, /logs (engine output), /api/*, /upstream/* (skips the filters) - stays local.
+      # UI, /logs (engine output), /api/*, /upstream/* (skips the filters) - stays local, apart from the
+      # llama.cpp router stand-in (llamaRouter above).
       @models {
         method GET
         path /v1/models
+      }
+      @llamaRouter {
+        method GET
+        path /models /props
       }
       @inference {
         method POST
@@ -66,6 +103,11 @@ in {
         request_header -Authorization
         request_header -X-Api-Key
         reverse_proxy 127.0.0.1:8080 # llama-swap.nix
+      }
+      handle @llamaRouter {
+        root * ${llamaRouter}
+        rewrite * {path}.json
+        file_server
       }
       handle @inference {
         request_header -Authorization

@@ -31,6 +31,9 @@ let
   };
 in
 {
+  # caddy.nix lists the engines' models for pi's llama.cpp provider
+  _module.args.inferenceEngines = engines;
+
   users = {
     # Owns /engines and /models, so engines are built and models downloaded
     # without root. llama-swap only gets read access.

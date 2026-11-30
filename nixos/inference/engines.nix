@@ -205,7 +205,7 @@
       "--model"
       "${inklingDir}/Inkling-2-Mini-Maya-L-NVFP4.gguf"
       "--max-context"
-      "262144"
+      "1048576"
       "--draft"
       "${inklingDir}/dspark-Inkling-2-Mini-Q8_0.gguf"
       # `auto` times the drafter against plain decoding at the first start, but only on requests the
@@ -232,7 +232,7 @@
       # read-only GGUF, so every start would measure them again
       IK2_LT_STORE = "${slotDir}/ik2-lt-picks.txt";
 
-      IK2_SESSION_CACHE_GB = "16";
+      IK2_SESSION_CACHE_GB = "32";
     };
     # ik2_vision_step: no text model, the server writes the template's picture markers itself
     vision = {
@@ -252,8 +252,25 @@
     export HIPFIRE_NO_REGISTRY_FETCH=1
     exec ${hipfire}/bin/hipfire serve "$@"
   '';
+
+  # The Maya models as caddy.nix's llama.cpp router stand-in lists them. The IDs are llama-swap's model
+  # names in /llama-swap/config.yaml, which match each config's model_name.
+  catalog = map
+    (c: {
+      id = c.model_name;
+      context = lib.toInt (
+        lib.elemAt c.args (lib.lists.findFirstIndex (arg: arg == "--max-context") null c.args + 1)
+      );
+    })
+    [
+      glm-maya-m
+      qwen-ud-iq2_xs
+      deepseek-maya-xs
+      inkling-maya-l
+    ];
 in buildEnv {
   name = "inference-engines";
+  passthru = { inherit catalog; };
   paths = [
     maya
     hipfire-serve
