@@ -109,6 +109,38 @@ local config = {
       },
     },
   },
+  // Speech on llm0 (nixos/inference): audio.cpp's Parakeet and Kokoro behind its OpenAI-style routes.
+  // Voice notes are uploaded as they arrive (Ogg Opus), llm0's audio.cpp decodes them.
+  tools: {
+    media: {
+      models: [{
+        provider: 'openai',
+        model: 'parakeet',
+        baseUrl: 'https://llm0.dzerv.art/v1',
+        // An API-key profile holding LLM0_API_KEY, created once by hand (the audio entry has no
+        // key field): openclaw models auth paste-api-key --provider openai --profile-id openai:llm0
+        profile: 'openai:llm0',
+        capabilities: ['audio'],
+      }],
+      audio: { enabled: true },
+    },
+  },
+  tts: {
+    auto: 'inbound',  // answer voice notes with voice
+    provider: 'openai',
+    providers: {
+      openai: {
+        apiKey: '${LLM0_API_KEY}',
+        baseUrl: 'https://llm0.dzerv.art/v1',
+        model: 'kokoro',
+        speakerVoice: 'af_heart',
+        // audio.cpp only returns WAV; asking for opus/mp3 would mislabel it. Without ffmpeg in the
+        // image OpenClaw can't make Opus voice notes of it, so replies arrive as audio files.
+        responseFormat: 'wav',
+      },
+    },
+  },
+
   browser: {
     enabled: true,
     headless: true,
@@ -134,6 +166,9 @@ local start = |||
   const managed = JSON.parse(fs.readFileSync('/etc/openclaw-bootstrap/openclaw.json', 'utf8'));
   config.mcp = { ...config.mcp, servers: { ...config.mcp?.servers, ...managed.mcp.servers } };
   config.models = { ...config.models, providers: { ...config.models?.providers, ...managed.models.providers } };
+  // Speech: the managed transcription model list and llm0 speech provider win, other settings are kept
+  config.tools = { ...config.tools, media: { ...managed.tools.media, ...config.tools?.media, models: managed.tools.media.models } };
+  config.tts = { ...managed.tts, ...config.tts, providers: { ...config.tts?.providers, ...managed.tts.providers } };
   fs.writeFileSync(path, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
   NODE
   # Restore private permissions after fsGroup handling on the retained volume

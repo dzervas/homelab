@@ -2,12 +2,15 @@
 # hand-managed /llama-swap/config.yaml never names a store path. A change here changes the unit,
 # so llama-swap restarts with it on switch.
 {
+  audiocpp,
   buildEnv,
+  espeak-ng,
   hipfire,
   lib,
   maya,
   slotDir,
   writeShellScriptBin,
+  writeText,
   writeTextDir,
 }: let
   mayaShare = "${maya}/share/maya";
@@ -253,6 +256,54 @@
     exec ${hipfire}/bin/hipfire serve "$@"
   '';
 
+  # audio.cpp's server for speech, both models kept loaded in one process (lazy_load and
+  # max_loaded_models left at their defaults: load everything at start, no limit). The ids are
+  # llama-swap's model name and its alias in /llama-swap/config.yaml. No UI, frontends or log: then
+  # nothing is written to disk, uploads are decoded in memory. Packages from
+  # `audiocpp_model_manager install <id> --models-root /models/audiocpp`.
+  audiocppDir = "/models/audiocpp";
+  audiocpp-config = {
+    backend = "hip";
+    device = 0;
+    ui = false;
+    models = [
+      {
+        # parakeet_tdt_q8_0. Uploads in WAV, or MP3/FLAC/Ogg Opus through the audio_decode frontend
+        # (overlays/audiocpp.nix)
+        id = "parakeet";
+        family = "parakeet_tdt";
+        path = "${audiocppDir}/Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-q8_0.gguf";
+        task = "asr";
+        mode = "offline";
+      }
+      {
+        # kokoro_82m_q8_0, its 54 voices built in (request `voice` takes their ids, e.g. am_michael)
+        id = "kokoro";
+        family = "kokoro_tts";
+        path = "${audiocppDir}/Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf";
+        task = "tts";
+        mode = "offline";
+        default_voice_preset.voice_id = "af_heart";
+        # An unknown voice is an error, and OpenAI clients default to these names. Kokoro ships
+        # namesakes of all but shimmer.
+        voice_presets = lib.mapAttrs (_: voice_id: { inherit voice_id; }) {
+          alloy = "af_alloy";
+          echo = "am_echo";
+          fable = "bm_fable";
+          nova = "af_nova";
+          onyx = "am_onyx";
+          shimmer = "af_sky";
+        };
+      }
+    ];
+  };
+  # Kokoro phonemizes English (and es/fr/hi/it/pt) through eSpeak-ng, dlopen()ed at runtime: its
+  # search list only knows FHS paths, so name the library (its data is found beside it)
+  audiocpp-serve = writeShellScriptBin "audiocpp-serve" ''
+    export AUDIOCPP_ESPEAK_LIBRARY=${espeak-ng}/lib/libespeak-ng.so.1
+    exec ${audiocpp}/bin/audiocpp_server --config ${writeText "audiocpp-server.json" (builtins.toJSON audiocpp-config)} "$@"
+  '';
+
   # The Maya models as caddy.nix's llama.cpp router stand-in lists them. The IDs are llama-swap's model
   # names in /llama-swap/config.yaml, which match each config's model_name.
   catalog = map
@@ -274,6 +325,7 @@ in buildEnv {
   paths = [
     maya
     hipfire-serve
+    audiocpp-serve
     (writeTextDir "etc/maya/glm-5.3-flash-maya-m.json" (builtins.toJSON glm-maya-m))
     (writeTextDir "etc/maya/qwen3.8-flash-next-ud-iq2_xs.json" (builtins.toJSON qwen-ud-iq2_xs))
     (writeTextDir "etc/maya/deepseek-v4.1-flash-maya-xs.json" (builtins.toJSON deepseek-maya-xs))

@@ -75,7 +75,14 @@ in {
       }
       @inference {
         method POST
-        path /v1/chat/completions /v1/messages /v1/messages/count_tokens /v1/responses
+        path /v1/chat/completions /v1/messages /v1/messages/count_tokens /v1/responses /v1/audio/speech
+      }
+      # Uploads only: audio.cpp's JSON form of this route transcribes a server-local path, and llama-swap
+      # doesn't filter form bodies. A multipart request is transcribed from its uploaded bytes.
+      @transcriptions {
+        method POST
+        path /v1/audio/transcriptions
+        header Content-Type multipart/form-data*
       }
 
       # The header matcher compares exactly, so an unset key would accept an empty header: fail closed
@@ -116,6 +123,11 @@ in {
         # regardless. llama-swap 224 also refuses to route a non-JSON body, so this is defense in depth
         # in case that changes.
         request_header Content-Type application/json
+        reverse_proxy 127.0.0.1:8080
+      }
+      handle @transcriptions {
+        request_header -Authorization
+        request_header -X-Api-Key
         reverse_proxy 127.0.0.1:8080
       }
       handle {

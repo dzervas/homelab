@@ -1,0 +1,331 @@
+diff --git -hdocs/audio_decode.md b/docs/audio_decode.md
+index 12a4cfa8..1e63016d 100644
+--- -hdocs/audio_decode.md
++++ b/docs/audio_decode.md
+@@ -7,9 +7,16 @@ POST /v1/audio/transcriptions
+ client_encoded_audio_request -> core_wav_audio_request
+ ```
+ 
+-It accepts MP3 and FLAC input through JSON paths or multipart uploads, decodes
+-the file with miniaudio, writes a temporary WAV, rewrites the request to a
+-core-compatible JSON request, then lets the core ASR handler run normally.
++It accepts MP3 and FLAC input through JSON paths or multipart uploads and
++decodes the file with miniaudio. A multipart upload is passed on to the core as
++a multipart WAV upload, in memory. A JSON path is decoded to a temporary WAV and
++the request is rewritten to point at it. The core ASR handler then runs
++normally.
++
++With `-DAUDIOCPP_AUDIO_DECODE_OPUS=ON` it also accepts Ogg Opus (`.ogg`, `.oga`,
++`.opus`, or an upload without an extension that starts with an Ogg Opus
++header), such as Telegram and WhatsApp voice notes, decoded at 48 kHz with
++opusfile.
+ 
+ ## Build
+ 
+@@ -22,7 +29,12 @@ cmake -S . -B build/debug \
+ ```
+ 
+ `audio_decode` uses the vendored miniaudio header and does not add a system
+-library dependency.
++library dependency. The optional Ogg Opus support needs opusfile, found through
++pkg-config (`libopusfile-dev` on Debian/Ubuntu):
++
++```bash
++cmake ... -DAUDIOCPP_SERVER_FRONTEND_MODULES=audio_decode -DAUDIOCPP_AUDIO_DECODE_OPUS=ON
++```
+ 
+ ## Open WebUI
+ 
+diff --git -hmodules/audio_decode.cpp b/modules/audio_decode.cpp
+index 78542782..fe3a75b4 100644
+--- -hmodules/audio_decode.cpp
++++ b/modules/audio_decode.cpp
+@@ -2,14 +2,17 @@
+ #include "multipart.h"
+ 
+ #include "common.h"
++#include "server_protocol.h"
+ 
+ #include "engine/framework/audio/wav_reader.h"
+ #include "engine/framework/audio/wav_writer.h"
+ #include "engine/framework/debug/trace.h"
+ #include "engine/framework/io/json.h"
+ 
++#include <array>
+ #include <cstddef>
+ #include <cstdint>
++#include <cstring>
+ #include <filesystem>
+ #include <fstream>
+ #include <memory>
+@@ -42,6 +45,10 @@
+ #pragma GCC diagnostic pop
+ #endif
+ 
++#if defined(AUDIOCPP_AUDIO_DECODE_OPUS)
++#include <opusfile.h>
++#endif
++
+ namespace minitts::server {
+ namespace {
+ 
+@@ -51,6 +58,7 @@ enum class EncodedAudioFormat {
+     Unknown,
+     Mp3,
+     Flac,
++    OggOpus,
+ };
+ 
+ std::string lower_extension(const std::filesystem::path & path) {
+@@ -64,6 +72,10 @@ EncodedAudioFormat format_from_extension(std::string_view ext) {
+     if (ext == ".flac") {
+         return EncodedAudioFormat::Flac;
+     }
++    // Telegram and WhatsApp voice notes. An .ogg holding Vorbis is rejected by the Opus decoder.
++    if (ext == ".ogg" || ext == ".oga" || ext == ".opus") {
++        return EncodedAudioFormat::OggOpus;
++    }
+     return EncodedAudioFormat::Unknown;
+ }
+ 
+@@ -72,6 +84,12 @@ EncodedAudioFormat sniff_format(std::string_view data) {
+     if (data.size() >= 4 && bytes[0] == 'f' && bytes[1] == 'L' && bytes[2] == 'a' && bytes[3] == 'C') {
+         return EncodedAudioFormat::Flac;
+     }
++    // An Ogg page starts with "OggS"; an Opus stream's first packet is its "OpusHead" header, which
++    // follows the 27-byte page header and its segment table.
++    if (data.size() >= 4 && std::memcmp(bytes, "OggS", 4) == 0 &&
++        data.substr(0, 128).find("OpusHead") != std::string_view::npos) {
++        return EncodedAudioFormat::OggOpus;
++    }
+     if (data.size() >= 3 && bytes[0] == 'I' && bytes[1] == 'D' && bytes[2] == '3') {
+         return EncodedAudioFormat::Mp3;
+     }
+@@ -92,6 +110,7 @@ ma_encoding_format miniaudio_encoding_format(EncodedAudioFormat format) {
+             return ma_encoding_format_mp3;
+         case EncodedAudioFormat::Flac:
+             return ma_encoding_format_flac;
++        case EncodedAudioFormat::OggOpus:
+         case EncodedAudioFormat::Unknown:
+             break;
+     }
+@@ -104,6 +123,8 @@ std::string format_name(EncodedAudioFormat format) {
+             return "MP3";
+         case EncodedAudioFormat::Flac:
+             return "FLAC";
++        case EncodedAudioFormat::OggOpus:
++            return "Ogg Opus";
+         case EncodedAudioFormat::Unknown:
+             break;
+     }
+@@ -159,6 +180,57 @@ private:
+     bool initialized_ = false;
+ };
+ 
++#if defined(AUDIOCPP_AUDIO_DECODE_OPUS)
++// miniaudio has no Opus decoder; opusfile reads the Ogg container and always decodes at 48 kHz.
++engine::audio::WavData decode_ogg_opus(std::string_view label, std::string_view data) {
++    int error = 0;
++    std::unique_ptr<OggOpusFile, decltype(&op_free)> file(
++        op_open_memory(reinterpret_cast<const unsigned char *>(data.data()), data.size(), &error),
++        &op_free);
++    if (!file) {
++        throw std::runtime_error(
++            "failed to decode Ogg Opus input (opusfile error " + std::to_string(error) + "): " + std::string(label));
++    }
++
++    // A chained stream may change its channel count between links; keep the first link's.
++    const int channels = op_channel_count(file.get(), 0);
++    if (channels <= 0) {
++        throw std::runtime_error("invalid Ogg Opus channel count: " + std::string(label));
++    }
++    std::vector<float> samples;
++    // 120 ms at 48 kHz, the longest Opus packet, for up to 8 channels
++    std::array<float, 5760 * 8> frames{};
++    for (;;) {
++        int link = 0;
++        const int frames_read = op_read_float(file.get(), frames.data(), static_cast<int>(frames.size()), &link);
++        if (frames_read == 0) {
++            break;
++        }
++        if (frames_read < 0) {
++            throw std::runtime_error(
++                "failed while decoding Ogg Opus input (opusfile error " + std::to_string(frames_read) +
++                "): " + std::string(label));
++        }
++        if (op_channel_count(file.get(), link) != channels) {
++            throw std::runtime_error("Ogg Opus input changes its channel count: " + std::string(label));
++        }
++        samples.insert(
++            samples.end(),
++            frames.begin(),
++            frames.begin() + static_cast<std::ptrdiff_t>(frames_read) * channels);
++    }
++    if (samples.empty()) {
++        throw std::runtime_error("decoded Ogg Opus input is empty: " + std::string(label));
++    }
++
++    engine::audio::WavData audio;
++    audio.sample_rate = 48000;
++    audio.channels = channels;
++    audio.samples = std::move(samples);
++    return audio;
++}
++#endif
++
+ engine::audio::WavData decode_encoded_audio(
+     std::string_view label,
+     std::string_view data,
+@@ -166,6 +238,14 @@ engine::audio::WavData decode_encoded_audio(
+     if (data.empty()) {
+         throw std::runtime_error("empty " + format_name(format) + " input: " + std::string(label));
+     }
++    if (format == EncodedAudioFormat::OggOpus) {
++#if defined(AUDIOCPP_AUDIO_DECODE_OPUS)
++        return decode_ogg_opus(label, data);
++#else
++        throw std::runtime_error(
++            "Ogg Opus input needs audio_decode built with AUDIOCPP_AUDIO_DECODE_OPUS=ON: " + std::string(label));
++#endif
++    }
+ 
+     MiniaudioDecoder decoder(label, data, format);
+ 
+@@ -269,6 +349,70 @@ EncodedAudioFormat upload_format(const MultipartPart & part) {
+     return ext.empty() ? sniff_format(part.data) : EncodedAudioFormat::Unknown;
+ }
+ 
++// The core's multipart route reads an uploaded WAV from memory, so a decoded upload is passed on as a
++// new multipart body instead of a temporary file the core is pointed at: nothing reaches the disk and
++// nothing is left behind when the core fails the request.
++HttpRequest multipart_wav_forward_request(
++    const HttpRequest & request,
++    const std::vector<MultipartPart> & parts,
++    const MultipartPart & file_part,
++    const engine::audio::WavData & audio) {
++    engine::runtime::AudioBuffer buffer;
++    buffer.sample_rate = audio.sample_rate;
++    buffer.channels = audio.channels;
++    buffer.samples = audio.samples;
++    const auto wav = encode_pcm16_wav(buffer);
++    std::string wav_name = std::filesystem::path(file_part.filename).stem().string();
++    if (wav_name.empty()) {
++        wav_name = "audio";
++    }
++    wav_name += ".wav";
++
++    // A delimiter that occurs in neither the audio nor the other fields
++    std::string boundary = "audiocpp-audio-decode";
++    const auto occurs = [&](const std::string & delimiter) {
++        if (std::string_view(reinterpret_cast<const char *>(wav.data()), wav.size()).find(delimiter) !=
++            std::string_view::npos) {
++            return true;
++        }
++        for (const auto & part : parts) {
++            if (&part != &file_part && part.data.find(delimiter) != std::string::npos) {
++                return true;
++            }
++        }
++        return false;
++    };
++    for (int attempt = 0; occurs("--" + boundary); ++attempt) {
++        boundary = "audiocpp-audio-decode-" + std::to_string(attempt);
++    }
++
++    std::string body;
++    body.reserve(wav.size() + 1024);
++    for (const auto & part : parts) {
++        body += "--" + boundary + "\r\n";
++        if (&part == &file_part) {
++            body += "Content-Disposition: form-data; name=\"file\"; filename=\"" + wav_name + "\"\r\n";
++            body += "Content-Type: audio/wav\r\n\r\n";
++            body.append(reinterpret_cast<const char *>(wav.data()), wav.size());
++        } else {
++            body += "Content-Disposition: form-data; name=\"" + part.name + "\"";
++            if (!part.filename.empty()) {
++                body += "; filename=\"" + part.filename + "\"";
++            }
++            body += "\r\n\r\n" + part.data;
++        }
++        body += "\r\n";
++    }
++    body += "--" + boundary + "--\r\n";
++
++    HttpRequest forwarded = request;
++    forwarded.headers["content-type"] = "multipart/form-data; boundary=" + boundary;
++    forwarded.headers.erase("transfer-encoding");
++    forwarded.body = std::move(body);
++    forwarded.headers["content-length"] = std::to_string(forwarded.body.size());
++    return forwarded;
++}
++
+ bool rewrite_json_transcription(ServerFrontendContext & context, ServerFrontendRequest & request) {
+     if (!frontends::is_json_request(request.request)) {
+         return false;
+@@ -306,6 +450,7 @@ bool rewrite_json_transcription(ServerFrontendContext & context, ServerFrontendR
+ }
+ 
+ bool rewrite_multipart_transcription(ServerFrontendContext & context, ServerFrontendRequest & request) {
++    (void) context;
+     std::string content_type;
+     if (const auto it = request.request.headers.find("content-type"); it != request.request.headers.end()) {
+         content_type = it->second;
+@@ -401,16 +546,10 @@ bool rewrite_multipart_transcription(ServerFrontendContext & context, ServerFron
+             " channels=" + std::to_string(decoded.channels) +
+             " samples=" + std::to_string(decoded.samples.size()));
+     }
+-    const auto wav_path = write_temp_wav(context, file_part->filename, decoded);
+-    if (engine::debug::log_enabled()) {
+-        engine::debug::log_message("[MP3_FRONTEND_DEBUG] audio_decode.temp_wav " + wav_path.string());
+-    }
+-    fields["file"] = Value::make_string(wav_path.string());
+-
+-    request.request = frontends::json_forward_request(request.request, std::move(fields));
++    request.request = multipart_wav_forward_request(request.request, parts, *file_part, decoded);
+     if (engine::debug::log_enabled()) {
+         engine::debug::log_message(
+-            "[MP3_FRONTEND_DEBUG] audio_decode.forward_json body_bytes=" +
++            "[MP3_FRONTEND_DEBUG] audio_decode.forward_multipart body_bytes=" +
+             std::to_string(request.request.body.size()));
+     }
+     return true;
+diff --git -hserver_frontends.cmake b/server_frontends.cmake
+index 1c4df5f2..37238674 100644
+--- -hserver_frontends.cmake
++++ b/server_frontends.cmake
+@@ -31,13 +31,34 @@ endif()
+ 
+ audiocpp_external_frontend_requested(audio_decode AUDIOCPP_EXTERNAL_FRONTEND_AUDIO_DECODE)
+ if (AUDIOCPP_EXTERNAL_FRONTEND_AUDIO_DECODE)
++    option(AUDIOCPP_AUDIO_DECODE_OPUS
++        "Decode Ogg Opus uploads in the audio_decode frontend (requires opusfile)" OFF)
++    set(AUDIOCPP_AUDIO_DECODE_LIBRARIES "")
++    set(AUDIOCPP_AUDIO_DECODE_DEFINITIONS "")
++    if (AUDIOCPP_AUDIO_DECODE_OPUS)
++        find_package(PkgConfig)
++        if (PkgConfig_FOUND)
++            pkg_check_modules(AUDIOCPP_OPUSFILE IMPORTED_TARGET GLOBAL opusfile)
++        endif()
++        if (NOT AUDIOCPP_OPUSFILE_FOUND)
++            message(FATAL_ERROR
++                "AUDIOCPP_AUDIO_DECODE_OPUS=ON requires opusfile (and its opus/ogg dependencies) "
++                "through pkg-config. Install libopusfile with your package manager.")
++        endif()
++        list(APPEND AUDIOCPP_AUDIO_DECODE_LIBRARIES PkgConfig::AUDIOCPP_OPUSFILE)
++        list(APPEND AUDIOCPP_AUDIO_DECODE_DEFINITIONS AUDIOCPP_AUDIO_DECODE_OPUS)
++    endif()
+     audiocpp_register_server_frontend(audio_decode
+         REGISTER_FUNCTION register_audio_decode_module
+         SOURCES
+             "${AUDIOCPP_EXTERNAL_SERVER_FRONTENDS_SOURCE_DIR}/modules/audio_decode.cpp"
+         INCLUDE_DIRS
+             "${AUDIOCPP_EXTERNAL_SERVER_FRONTENDS_SOURCE_DIR}/modules"
+-            "${AUDIOCPP_EXTERNAL_SERVER_FRONTENDS_SOURCE_DIR}/external/miniaudio")
++            "${AUDIOCPP_EXTERNAL_SERVER_FRONTENDS_SOURCE_DIR}/external/miniaudio"
++        LIBRARIES
++            ${AUDIOCPP_AUDIO_DECODE_LIBRARIES}
++        COMPILE_DEFINITIONS
++            ${AUDIOCPP_AUDIO_DECODE_DEFINITIONS})
+ endif()
+ 
+ audiocpp_external_frontend_requested(mp3_encode AUDIOCPP_EXTERNAL_FRONTEND_MP3_ENCODE)

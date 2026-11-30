@@ -174,12 +174,12 @@ local fileKey(path) = std.strReplace(path, '/', '_');
         ports: [{ port: 25565, protocol: 'TCP' }],
       },
       {
-        from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'k8s-monitoring' } } }],
+        from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'victoriametrics' } } }],
         ports: [{ port: 19565, protocol: 'TCP' }],
       },
     ]),
 
-  // Fleet owns ServiceMonitor discovery; verify live scraping after deployment
+  // The VictoriaMetrics operator converts this to a VMServiceScrape; verify live scraping after deployment
   metrics:
     serviceMonitor.new('minecraft-exporter')
     + serviceMonitor.spec.selector.withMatchLabels({ app: 'minecraft-prometheus' })

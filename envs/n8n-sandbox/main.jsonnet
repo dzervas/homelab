@@ -63,7 +63,7 @@ local sandboxLabels = {
           metricsIngressFrom: [{
             namespaceSelector: {
               matchLabels: {
-                'kubernetes.io/metadata.name': 'k8s-monitoring',
+                'kubernetes.io/metadata.name': 'victoriametrics',
               },
             },
           }],
@@ -72,7 +72,7 @@ local sandboxLabels = {
           ingressFrom: [{
             namespaceSelector: {
               matchLabels: {
-                'kubernetes.io/metadata.name': 'k8s-monitoring',
+                'kubernetes.io/metadata.name': 'victoriametrics',
               },
             },
           }],

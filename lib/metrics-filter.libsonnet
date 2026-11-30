@@ -1,8 +1,7 @@
 // Restrict which metrics a ServiceMonitor/PodMonitor ships.
 //
-// Alloy's prometheus.operator.{servicemonitors,podmonitors} components honour the
-// `metricRelabelings` field of the CRs they discover, so an allow list added here is
-// applied at scrape time by the collector - no Fleet Management edits required.
+// The VictoriaMetrics operator carries the `metricRelabelings` field over when it converts
+// ServiceMonitors/PodMonitors, so an allow list added here is applied at scrape time by vmagent.
 {
   // allowList(objects, regex) returns `objects` (a Tanka helm.template result) with a
   // keep-only-`regex` rule appended to every ServiceMonitor and PodMonitor endpoint.

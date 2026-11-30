@@ -42,7 +42,7 @@ in {
   scripts = {
     tk-diff-all.exec = "tk env list --names | xargs -n1 --verbose tk diff -s";
     tk-chart-add.exec = ''test "$#" -eq 4 || echo "Usage: tk-chart-add <repo-url> <repo-name> <chart-name> <chart-version>" && tk tool charts add-repo $2 $1 && tk tool charts add $2/$3@$4'';
-    tk-update-check.exec = ''
+    rtk-update-check.exec = ''
       echo "This is going to take some time..."
       echo
       rtk tool charts version-check | \
@@ -56,7 +56,7 @@ in {
       )) | .[]'
     '';
 
-    tk-ns.exec = "exec tk --ext-code namespaces=$(kubectl get ns -o json | jq -c '[.items[].metadata.name]') $@";
+    rtk-ns-apply.exec = "exec rtk apply --ext-code namespaces=$(kubectl get ns -o json | jq -c '[.items[].metadata.name]') $@";
 
     cnpg.exec = ''
       PRIMARY="$(kubectl -n postgres get pods -l 'cnpg.io/cluster=shared,cnpg.io/instanceRole=primary' -o jsonpath='{.items[0].metadata.name}')"

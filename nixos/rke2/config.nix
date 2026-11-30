@@ -63,7 +63,7 @@ in
           etcd-snapshot-compress = true;
           etcd-snapshot-schedule-cron = "0 */12 * * *";
           etcd-snapshot-retention = 20; # 10 days worth of snapshots
-          # Also serve etcd metrics on the node IP (:2381) so Alloy can scrape them;
+          # Also serve etcd metrics on the node IP (:2381) so vmagent can scrape them;
           # by default they only listen on loopback.
           etcd-expose-metrics = true;
 

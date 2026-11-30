@@ -49,6 +49,7 @@ in
         ds4-vision
         ik2-pack
         pkgs.hipfire # `hipfire pull` into /models/hipfire
+        pkgs.audiocpp # `audiocpp_model_manager install` into /models/audiocpp
       ];
     };
     groups.builder = { };
@@ -85,6 +86,7 @@ in
       "/models/llama.cpp".d = builderDir;
       "/models/maya".d = builderDir;
       "/models/hipfire".d = builderDir;
+      "/models/audiocpp".d = builderDir;
       ${slotDir}.d = {
         user = "llama-swap";
         group = "llama-swap";
