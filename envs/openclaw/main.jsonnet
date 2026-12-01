@@ -1,4 +1,4 @@
-local cilium = import 'cilium-libsonnet/1.18/main.libsonnet';
+local cilium = import 'cilium.libsonnet';
 local externalSecrets = import 'external-secrets.libsonnet';
 local affinity = import 'helpers/affinity.libsonnet';
 local netpol = import 'helpers/netpol.libsonnet';
@@ -11,6 +11,7 @@ local mcp = import '../mcp/main.jsonnet';
 local cnp = cilium.cilium.v2.ciliumNetworkPolicy;
 local password = externalSecrets.generators.v1alpha1.password;
 local externalSecret = externalSecrets.nogroup.v1.externalSecret;
+local statefulSet = k.apps.v1.statefulSet;
 
 local namespace = 'openclaw';
 local domain = 'claw.vpn.dzerv.art';
@@ -199,6 +200,9 @@ local probe(path) = {
     + lab.withType('StatefulSet')
     + lab.withAffinity(affinity.requireProviders(['homelab']))
     + lab.withServiceName('openclaw')
+    // fsGroup leaves the volume root root:1000 2775. OpenClaw >= 2026.11.4 refuses temp/log roots under a
+    // group-writable ancestor without the sticky bit, so /data got a one-off root `chmod +t` (2026-12-02).
+    // OnRootMismatch keeps it; uid 1000 can't restore it, so redo it if the volume is ever recreated
     + lab.withPV('/data', { name: 'data', size: '20Gi' })
     + lab.withVpnHttp(18789, domain)
     + lab.withPodLabels({ 'mcp/enable': 'true' })
@@ -245,7 +249,9 @@ local probe(path) = {
 
       OPENCLAW_NO_RESPAWN: '1',  // gateway restarts stay in-process to avoid killing the pod
     })
-    + lab.withStartupProbe(probe('startupz') + { periodSeconds: 10, failureThreshold: 60 })
+    // The image entrypoint runs `doctor --fix` (~4 min here) before the gateway listens, and the gateway's
+    // startup sidecars then took over 10 min on srv1 (2026-12-02, 2026.11.13), so 10 min kept killing it mid-startup
+    + lab.withStartupProbe(probe('startupz') + { periodSeconds: 10, failureThreshold: 180 })
     + lab.withReadinessProbe(probe('readyz'))
     + lab.withLivenessProbe(probe('healthz'))
     + lab.withPodSecurityContext({ seccompProfile: { type: 'RuntimeDefault' } })
@@ -256,7 +262,10 @@ local probe(path) = {
         enableServiceLinks: false,
         automountServiceAccountToken: false,
       } } } },
-    },
+    }
+      { workload+:
+      statefulSet.mapContainers(function(c) c { imagePullPolicy: 'Always' }) }
+  ,
 
   bootstrap:
     k.core.v1.configMap.new('openclaw-bootstrap', { 'openclaw.json': std.manifestJsonEx(config, '  ') })

@@ -1,4 +1,4 @@
-local cilium = import 'cilium-libsonnet/1.18/main.libsonnet';
+local cilium = import 'github.com/jsonnet-libs/cilium-libsonnet/1.18/main.libsonnet';
 
 local cnp = cilium.cilium.v2.ciliumNetworkPolicy;
 local eg = cnp.spec.egress;

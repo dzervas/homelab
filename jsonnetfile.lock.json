@@ -95,11 +95,11 @@
       "source": {
         "git": {
           "remote": "https://github.com/jsonnet-libs/k8s-libsonnet.git",
-          "subdir": "1.35"
+          "subdir": "1.37"
         }
       },
       "version": "f66023fcddc92e89c3e81bd49c1f528a984505ef",
-      "sum": "B+1kudlxnkbH6warwOHHh+gmADl2w5VFJQ5D0SxcO6M="
+      "sum": "pL5jLDOl+fG8CvpjjW3v+YDNRLQOYvCS5GC/ppy/6h8="
     },
     {
       "source": {

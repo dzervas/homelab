@@ -1,5 +1,5 @@
 local common = import './common.libsonnet';
-local vm = import 'victoria-metrics-operator-libsonnet/0.63/main.libsonnet';
+local vm = import 'victoria-metrics-operator.libsonnet';
 
 local vmRule = vm.operator.v1beta1.vmRule;
 

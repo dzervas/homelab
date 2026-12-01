@@ -6,7 +6,7 @@ local tk = import 'github.com/grafana/jsonnet-libs/tanka-util/main.libsonnet';
 local affinity = import 'helpers/affinity.libsonnet';
 local timezone = import 'helpers/timezone.libsonnet';
 local k = import 'k.libsonnet';
-local prometheus = import 'prometheus-operator-libsonnet/0.86/main.libsonnet';
+local prometheus = import 'prometheus-operator.libsonnet';
 
 local helm = tk.helm.new(std.thisFile);
 local configMap = k.core.v1.configMap;

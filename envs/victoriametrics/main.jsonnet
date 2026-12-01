@@ -5,7 +5,7 @@ local externalSecrets = import 'external-secrets.libsonnet';
 local tk = import 'github.com/grafana/jsonnet-libs/tanka-util/main.libsonnet';
 local ingress = import 'helpers/ingress.libsonnet';
 local k = import 'k.libsonnet';
-local vm = import 'victoria-metrics-operator-libsonnet/0.63/main.libsonnet';
+local vm = import 'victoria-metrics-operator.libsonnet';
 
 local externalSecret = externalSecrets.nogroup.v1.externalSecret;
 local networkPolicy = k.networking.v1.networkPolicy;

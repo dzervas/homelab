@@ -1,7 +1,7 @@
 local tk = import 'github.com/grafana/jsonnet-libs/tanka-util/main.libsonnet';
 local affinity = import 'helpers/affinity.libsonnet';
 local k = import 'k.libsonnet';
-local vm = import 'victoria-metrics-operator-libsonnet/0.63/main.libsonnet';
+local vm = import 'victoria-metrics-operator.libsonnet';
 local helm = tk.helm.new(std.thisFile);
 
 local vmRule = vm.operator.v1beta1.vmRule;

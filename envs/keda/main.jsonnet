@@ -1,4 +1,4 @@
-local cilium = import 'cilium-libsonnet/1.18/main.libsonnet';
+local cilium = import 'cilium.libsonnet';
 local tk = import 'github.com/grafana/jsonnet-libs/tanka-util/main.libsonnet';
 local k = import 'k.libsonnet';
 

@@ -1,4 +1,4 @@
-local cnpg = import 'cloudnative-pg-libsonnet/1.27.0/main.libsonnet';
+local cnpg = import 'cloudnative-pg.libsonnet';
 local affinity = import 'helpers/affinity.libsonnet';
 
 local cluster = cnpg.postgresql.v1.cluster;

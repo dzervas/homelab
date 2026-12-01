@@ -1,4 +1,4 @@
-local cm = import 'cert-manager-libsonnet/1.19/main.libsonnet';
+local cm = import 'cert-manager.libsonnet';
 local externalSecrets = import 'external-secrets.libsonnet';
 local k = import 'k.libsonnet';
 local tk = import 'github.com/grafana/jsonnet-libs/tanka-util/main.libsonnet';

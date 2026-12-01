@@ -1,4 +1,4 @@
-local cm = import 'cert-manager-libsonnet/1.19/main.libsonnet';
+local cm = import 'cert-manager.libsonnet';
 local clusterIssuer = cm.nogroup.v1.clusterIssuer;
 
 local domain = 'dzerv.art';

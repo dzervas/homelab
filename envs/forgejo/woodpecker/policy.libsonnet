@@ -1,5 +1,5 @@
 local dind = import './dind.libsonnet';
-local cilium = import 'cilium-libsonnet/1.18/main.libsonnet';
+local cilium = import 'cilium.libsonnet';
 local k = import 'k.libsonnet';
 
 local pvc = k.core.v1.persistentVolumeClaim;

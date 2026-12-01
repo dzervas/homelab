@@ -1,4 +1,4 @@
-local cnpg = import 'cloudnative-pg-libsonnet/1.27.0/main.libsonnet';
+local cnpg = import 'cloudnative-pg.libsonnet';
 local externalSecrets = import 'external-secrets.libsonnet';
 
 local database = cnpg.postgresql.v1.database;

@@ -1,4 +1,4 @@
-local cilium = import 'cilium-libsonnet/1.18/main.libsonnet';
+local cilium = import 'cilium.libsonnet';
 local k = import 'k.libsonnet';
 
 local service = k.core.v1.service;

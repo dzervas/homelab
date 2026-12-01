@@ -1,4 +1,4 @@
-local gatewayApi = import 'gateway-api-libsonnet/1.4-experimental/main.libsonnet';
+local gatewayApi = import 'gateway-api.libsonnet';
 local httpRoute = gatewayApi.v1.httpRoute;
 
 {
