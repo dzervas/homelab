@@ -63,6 +63,8 @@ local clientCertificate(name, dnsNames, secretName=null) =
   clientDesktop: clientCertificate('desktop', domains),
   clientLaptop: clientCertificate('laptop', domains),
   clientMobile: clientCertificate('mobile', domains),
+  // llm0's metrics/journal push (nixos/inference/telemetry.nix)
+  clientLlm0: clientCertificate('llm0', ['llm0.dzerv.art']),
 
   // Guest certificates
   clientGuestPsof: clientCertificate('guest-psof', guests.psof),

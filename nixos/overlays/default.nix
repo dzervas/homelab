@@ -2,6 +2,8 @@ _final: prev: {
   audiocpp = prev.callPackage ./audiocpp.nix {};
   gvisor = prev.callPackage ./gvisor.nix {};
   hipfire = prev.callPackage ./hipfire.nix {};
+  # nix-update:llamaswap-exporter --version=branch
+  llamaswap-exporter = prev.callPackage ./llamaswap-exporter.nix {};
   maya = prev.callPackage ./maya.nix {};
   sysbox-mgr = prev.callPackage ./sysbox-mgr.nix {};
   sysbox-fs = prev.callPackage ./sysbox-fs.nix {};

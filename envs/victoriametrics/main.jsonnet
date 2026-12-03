@@ -8,6 +8,9 @@ local k = import 'k.libsonnet';
 local vm = import 'victoria-metrics-operator.libsonnet';
 
 local externalSecret = externalSecrets.nogroup.v1.externalSecret;
+local ing = k.networking.v1.ingress;
+local ingressRule = k.networking.v1.ingressRule;
+local httpIngressPath = k.networking.v1.httpIngressPath;
 local networkPolicy = k.networking.v1.networkPolicy;
 local vmNodeScrape = vm.operator.v1beta1.vmNodeScrape;
 local helm = tk.helm.new(std.thisFile);
@@ -17,6 +20,8 @@ local enterprise = common.enterprise;
 // Shared by envs/ntfy (user alertmanager, publish-only on the alerts topic)
 local ntfyAuth = 'ntfy-alertmanager-auth';
 local versions = std.parseYaml(importstr '../../charts/victoria-metrics-k8s-stack/values.yaml').global.versions;
+// Push endpoint for machines outside the cluster (llm0: nixos/inference/telemetry.nix)
+local telemetryHost = 'telemetry.dzerv.art';
 
 // Grafana itself lives in envs/grafana
 local grafanaAccess(name, selector) =
@@ -238,6 +243,50 @@ local nodeScrape(name, port, job) =
     'app.kubernetes.io/name': 'vlsingle',
     'app.kubernetes.io/instance': 'victoriametrics',
   }),
+
+  // Public, but Traefik requires a client certificate (any from envs/cert-manager's client-ca), and only
+  // the two write endpoints are routed. HTTP/1.1 only, for systemd-journal-upload (envs/traefik/middleware.libsonnet)
+  telemetryIngress:
+    ing.new('telemetry')
+    + ing.metadata.withNamespace(namespace)
+    + ing.metadata.withAnnotations(ingress.certAnnotations {
+      'traefik.ingress.kubernetes.io/router.tls.options': 'traefik-mtls-http1@kubernetescrd',
+    })
+    + ing.spec.withIngressClassName('traefik')
+    + ing.spec.withRules([
+      ingressRule.withHost(telemetryHost)
+      + ingressRule.http.withPaths([
+        httpIngressPath.withPath('/api/v1/write')
+        + httpIngressPath.withPathType('Exact')
+        + httpIngressPath.backend.service.withName('vmsingle-victoriametrics')
+        + httpIngressPath.backend.service.port.withNumber(8428),
+        // systemd-journal-upload
+        httpIngressPath.withPath('/insert/journald/upload')
+        + httpIngressPath.withPathType('Exact')
+        + httpIngressPath.backend.service.withName('vlsingle-victoriametrics')
+        + httpIngressPath.backend.service.port.withNumber(9428),
+      ]),
+    ])
+    + ing.spec.withTls([{
+      hosts: [telemetryHost],
+      secretName: std.strReplace(telemetryHost, '.', '-') + '-cert',
+    }]),
+
+  telemetryNetworkPolicy:
+    networkPolicy.new('allow-victoriametrics-telemetry')
+    + networkPolicy.metadata.withNamespace(namespace)
+    + networkPolicy.spec.podSelector.withMatchExpressions([
+      { key: 'app.kubernetes.io/name', operator: 'In', values: ['vmsingle', 'vlsingle'] },
+    ])
+    + networkPolicy.spec.podSelector.withMatchLabels({ 'app.kubernetes.io/instance': 'victoriametrics' })
+    + networkPolicy.spec.withPolicyTypes(['Ingress'])
+    + networkPolicy.spec.withIngress([{
+      from: [{
+        namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'traefik' } },
+        podSelector: { matchLabels: { 'app.kubernetes.io/name': 'traefik' } },
+      }],
+      ports: [{ protocol: 'TCP', port: 8428 }, { protocol: 'TCP', port: 9428 }],
+    }]),
 
   operatorWebhookNetworkPolicy:
     networkPolicy.new('victoriametrics-op-webhook')

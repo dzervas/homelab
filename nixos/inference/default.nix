@@ -2,6 +2,7 @@
   imports = [
     ./caddy.nix
     ./llama-swap.nix
+    ./telemetry.nix
   ];
 
   environment.systemPackages = with pkgs; [

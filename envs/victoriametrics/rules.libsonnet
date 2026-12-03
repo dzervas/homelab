@@ -47,5 +47,46 @@ local vmRule = vm.operator.v1beta1.vmRule;
           description: 'Node {{ $labels.instance }} is dropping {{ $value | humanize }} packets/s on wg0 for over 10 minutes.',
         },
       }],
+    }, {
+      // llm0's llama-swap, through llamaswap-exporter (nixos/inference/telemetry.nix). Both ratios are over all
+      // models together: the exporter doesn't split cache or draft counts per model
+      name: 'llm0',
+      rules: [{
+        // A new session's first prompt is all uncached, but agent sessions resend the whole context every
+        // turn, so over 3h of real use the cached share stays high even with a few fresh starts. Weighted by
+        // tokens and only past 2M prompt tokens (~7 turns of a 280K context), so a burst of new or short
+        // sessions doesn't fire it
+        alert: 'Llm0PromptCacheHitsLow',
+        expr: |||
+          (
+            increase(llamaswap_total_cache_tokens{instance="llm0"}[3h])
+              / increase(llamaswap_total_input_tokens{instance="llm0"}[3h])
+          ) < 0.5
+          and increase(llamaswap_total_input_tokens{instance="llm0"}[3h]) > 2e6
+        |||,
+        'for': '30m',
+        labels: { severity: 'warning' },
+        annotations: {
+          summary: 'llm0 prompt cache hits are low',
+          description: 'Only {{ $value | humanizePercentage }} of the prompt tokens llm0 processed in the last 3h came from the prompt cache, so long sessions are being re-read from scratch. https://grafana.vpn.dzerv.art/d/llm0/llm0',
+        },
+      }, {
+        // Normally 30-60% (Inkling ~30%, DeepSeek ~60%, 2026-12-03). Past 2000 drafted tokens, so a couple
+        // of short answers can't fire it
+        alert: 'Llm0DraftAcceptanceLow',
+        expr: |||
+          (
+            increase(llamaswap_request_draft_accepted_tokens_total{instance="llm0"}[1h])
+              / increase(llamaswap_request_draft_tokens_total{instance="llm0"}[1h])
+          ) < 0.1
+          and increase(llamaswap_request_draft_tokens_total{instance="llm0"}[1h]) > 2000
+        |||,
+        'for': '30m',
+        labels: { severity: 'warning' },
+        annotations: {
+          summary: 'llm0 speculative draft acceptance is low',
+          description: 'Only {{ $value | humanizePercentage }} of the draft tokens llm0 proposed in the last hour were accepted; speculative decoding is mostly wasted work. https://grafana.vpn.dzerv.art/d/llm0/llm0',
+        },
+      }],
     }]),
 }
