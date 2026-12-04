@@ -15,9 +15,9 @@ local roleBinding = k.rbac.v1.roleBinding;
 local namespace = 'ntfy';
 local domain = 'ntfy.vpn.dzerv.art';
 local users = [
-  { name: 'dzervas', access: ['hermes:ro', 'forgejo:ro', 'alerts:ro'] },
-  // Hermes' adapter always subscribes; isolate that stream from outgoing notifications
-  { name: 'hermes', access: ['hermes:wo', 'hermes-in:ro'] },
+  { name: 'dzervas', access: ['openclaw:ro', 'forgejo:ro', 'alerts:ro', 'desktop:ro'] },
+  { name: 'desktop', access: ['desktop:wo', 'alerts:ro', 'forgejo:ro', 'openclaw:ro'] },
+  { name: 'openclaw', access: ['openclaw:wo'] },
   { name: 'forgejo', access: ['forgejo:wo'] },
   // envs/victoriametrics vmalertmanager
   { name: 'alertmanager', access: ['alerts:wo'] },
@@ -154,12 +154,14 @@ local authShare(user, consumerNamespace) = {
           …and {{ .truncatedAlerts }} more
           {{- end }}
         |||,
+        // Only critical (something is down or about to lose data) interrupts: warning notifies
+        // normally, info silently, and resolved lands under the fold
         priority: |||-
           {{- $severity := .commonLabels.severity | default "" -}}
-          {{- if eq .status "resolved" }}2
+          {{- if eq .status "resolved" }}1
           {{- else if eq $severity "critical" }}5
-          {{- else if eq $severity "warning" }}4
-          {{- else }}3{{ end }}
+          {{- else if eq $severity "warning" }}3
+          {{- else }}2{{ end }}
         |||,
       }),
     }),

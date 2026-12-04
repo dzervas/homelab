@@ -49,7 +49,8 @@ local namespace = 'cnpg-system';
           > 0
         |||,
         'for': '15m',
-        labels: { severity: 'critical' },
+        // The primary still serves; KubePersistentVolumeFillingUp goes critical if its WAL fills the volume
+        labels: { severity: 'warning' },
         annotations: {
           summary: 'CNPG {{ $labels.job }}: replica slot {{ $labels.slot_name }} on primary {{ $labels.pod }} is inactive or retaining too much WAL',
           description: "The primary's physical replication slot for a replica is inactive (replica not streaming) and/or retains more than 1 GiB of WAL (replica far behind). Retained WAL grows until max_slot_wal_keep_size invalidates the slot (replica then needs `kubectl cnpg destroy <cluster> <n>` to re-clone) or the primary's volume fills. Check `kubectl cnpg status` and the replica's logs.",

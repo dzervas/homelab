@@ -171,10 +171,36 @@ local nodeScrape(name, port, job) =
         sources: {
           'node-exporter': { enabled: true },
         },
-        // Replaced in rules.libsonnet
+        // Overrides match by alert name across all groups, including every severity variant
         rules: {
+          // Replaced in rules.libsonnet
           etcdMemberCommunicationSlow: { enabled: false },
           'node:node_num_cpu:sum': { enabled: false },
+        } + {
+          // Upstream critical, but nothing is down or losing data yet, so warning: resource pressure,
+          // predictions, degraded monitoring or an old config still running. None has a warning
+          // variant, so this doesn't duplicate alerts. Critical is for outages, data loss and
+          // imminent exhaustion (the critical variants of the filling-up alerts)
+          [name]: { spec: { labels: { severity: 'warning' } } }
+          for name in [
+            'TooHighCPUUsage',
+            'TooHighMemoryUsage',
+            'TooHighGoroutineSchedulingLatency',
+            'TooManyRestarts',
+            'TooManyTSIDMisses',
+            'DiskRunsOutOfSpace',  // 80% used
+            'DiskRunsOutOfSpaceIn3Days',
+            'SeriesLimitHourReached',  // 90% of the limit
+            'SeriesLimitDayReached',
+            'etcdGRPCRequestsSlow',
+            'KubeStateMetricsListErrors',
+            'KubeStateMetricsWatchErrors',
+            'KubeStateMetricsShardingMismatch',
+            'KubeStateMetricsShardsMissing',
+            'AlertmanagerFailedReload',
+            'AlertmanagerConfigInconsistent',
+            'AlertmanagerMembersInconsistent',
+          ]
         },
       },
 
