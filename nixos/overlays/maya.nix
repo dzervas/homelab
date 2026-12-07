@@ -16,14 +16,14 @@
   gpuTargets ? [ "gfx1151" ],
 }:
 let
-  version = "1.1.93";
+  version = "1.2.5";
   rev = "c4effee67cb95fb4303720919b075fddf04b4e69"; # v1.1.55, for `maya --version`
 
   src = fetchFromGitHub {
     owner = "mw00";
     repo = "project-maya";
     tag = "v${version}";
-    hash = "sha256-BjqjHkMbie8vdFtXC/pK5BNZens+G8pSpDUQ8/h6Nhg=";
+    hash = "sha256-OOgxXocso/QRmSQrpkRT3AtldPJqAoPv/nF056QC1Os=";
   };
 
   # The ggml Maya is built and tested against (third_party/ggml/VERSION.txt); the pack tool reads GGUFs
