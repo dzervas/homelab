@@ -57,7 +57,11 @@ local nodeScrape(name, port, job) =
 
       vmsingle: {
         spec: enterprise(versions.metrics) {
-          extraArgs: { 'opentelemetry.usePrometheusNaming': 'true' },
+          extraArgs: {
+            'opentelemetry.usePrometheusNaming': 'true',
+            // The default of 2 repeatedly rejected vmalert evaluations with HTTP 429
+            'search.maxConcurrentRequests': '4',
+          },
           retentionPeriod: '1y',  // 8W is more than 50Gi
           storage: { storageClassName: 'longhorn-throwaway', resources: { requests: { storage: '50Gi' } } },
           nodeSelector: { provider: 'oracle' },
@@ -88,6 +92,8 @@ local nodeScrape(name, port, job) =
             routes: [
               // Watchdog always fires (dead man's switch) and InfoInhibitor only feeds inhibit_rules
               { matchers: ['severity="none"'], receiver: 'blackhole' },
+              // llm0 deliberately uses most of its memory for inference
+              { matchers: ['alertname="NodeMemoryHighUtilization"', 'instance="llm0"'], receiver: 'blackhole' },
             ],
           },
           // As in the chart's commented example, minus the cluster label we don't set

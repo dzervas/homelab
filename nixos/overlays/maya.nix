@@ -16,14 +16,14 @@
   gpuTargets ? [ "gfx1151" ],
 }:
 let
-  version = "1.2.5";
+  version = "1.2.11";
   rev = "c4effee67cb95fb4303720919b075fddf04b4e69"; # v1.1.55, for `maya --version`
 
   src = fetchFromGitHub {
     owner = "mw00";
     repo = "project-maya";
     tag = "v${version}";
-    hash = "sha256-OOgxXocso/QRmSQrpkRT3AtldPJqAoPv/nF056QC1Os=";
+    hash = "sha256-q5pSZaUehaqsKdo1zDhFv8FiOvGZT8UuKannWVpOrfg=";
   };
 
   # The ggml Maya is built and tested against (third_party/ggml/VERSION.txt); the pack tool reads GGUFs
@@ -77,6 +77,9 @@ stdenv.mkDerivation (finalAttrs: {
     (lib.cmakeBool "STRATA_NATIVE_EXPERTS" true)
     (lib.cmakeBool "STRATA_BUILD_TESTS" false)
     (lib.cmakeFeature "CMAKE_HIP_ARCHITECTURES" (lib.concatStringsSep ";" gpuTargets))
+    # Qwen4's target picks its own HIP architectures and cannot git-describe the source tarball.
+    (lib.cmakeFeature "Q4_HIP_ARCHITECTURES" (lib.concatStringsSep ";" gpuTargets))
+    (lib.cmakeFeature "Q4_VERSION" "0.1.0-dev+v${version}")
     (lib.cmakeFeature "CMAKE_HIP_COMPILER" "${rocmPackages.clr.hipClangPath}/clang++")
     # The HIP compiler isn't the cc-wrapper, so buildInputs' include paths don't reach it. rocWMMA is
     # header-only and included bare (glm_batch.cu's WMMA prompt attention on gfx11xx/gfx12xx).
@@ -95,11 +98,11 @@ stdenv.mkDerivation (finalAttrs: {
     (lib.cmakeBool "GGML_AVX_VNNI" true)
   ];
 
-  # maya: GLM-5.3-Flash and Qwen3.8-Flash-Next; maya-ds4: DeepSeek-V4.1-Flash; maya-ik2: Inkling-2-Mini
   ninjaFlags = [
-    "maya"
-    "maya-ds4"
-    "maya-ik2"
+    "maya" # GLM-5.3-Flash and Qwen3.8-Flash-Next
+    "maya-ds4" # DeepSeek-V4.1-Flash
+    "maya-ik2" # Inkling 2
+    "maya-qwen4moe" # Qwen4-35B-A3B
   ];
 
   # The server finds its siblings from serve/'s parent (ROOT): keep the source tree's layout
@@ -113,6 +116,7 @@ stdenv.mkDerivation (finalAttrs: {
     install -Dm755 maya $out/libexec/maya/maya
     install -Dm755 maya-ds4 $out/libexec/maya/maya-ds4
     install -Dm755 maya-ik2 $out/libexec/maya/maya-ik2
+    install -Dm755 maya-qwen4moe $out/libexec/maya/maya-qwen4moe
 
     makeWrapper ${python.interpreter} $out/bin/maya-server \
       --add-flags "$share/serve/server.py --engine maya"
@@ -283,7 +287,7 @@ stdenv.mkDerivation (finalAttrs: {
   };
 
   meta = {
-    description = "Runs GLM-5.3-Flash, DeepSeek-V4.1-Flash, Qwen3.8-Flash-Next and Inkling-2-Mini with tiered expert offloading";
+    description = "Runs GLM-5.3-Flash, DeepSeek-V4.1-Flash, Qwen3.8-Flash-Next, Qwen4-35B-A3B and Inkling 2 with tiered expert offloading";
     homepage = "https://github.com/mw00/project-maya";
     license = lib.licenses.mit;
     mainProgram = "maya-server";

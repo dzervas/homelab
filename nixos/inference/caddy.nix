@@ -14,6 +14,14 @@
   ];
   apiKeys = map (client: "{env.API_KEY_${lib.toUpper client}}") apiKeyClients;
 
+  # Advertise the opt-in aliases from llama-swap's setParamsByID without loading separate engines.
+  llamaCatalog = lib.concatMap (model:
+    [ model ]
+    ++ lib.optional
+      (lib.elem model.id [ "deepseek-v4.1-flash" "qwen4-35b-a3b" ])
+      (model // { id = "${model.id}-ablate"; })
+  ) inferenceEngines.catalog;
+
   # pi's llama.cpp provider (/login llama.cpp with https://llm0.dzerv.art) discovers models from a
   # llama.cpp router's GET /models and GET /props?model=, then infers through /v1/chat/completions.
   # llama-swap's own /models lacks what pi needs to list a model that isn't running, and its /props
@@ -33,7 +41,7 @@
           input_modalities = ["text" "image"]; # all four read pictures (DeepSeek's engine with its own tower)
           output_modalities = ["text"];
         };
-      }) inferenceEngines.catalog;
+      }) llamaCatalog;
     });
     # pi only checks whether the template mentions enable_thinking: if so it toggles thinking with
     # chat_template_kwargs.enable_thinking, which every Maya engine honours. A request that sends it skips

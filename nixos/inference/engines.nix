@@ -137,14 +137,17 @@
     };
   };
 
-  # maya.py's write_config_ds4 for Maya-XS (v2) on one HIP GPU: the `maya-ds4` engine, the Engram
-  # tables and the DSpark drafter indexed into its pack by maya-ds4-pack
-  ds4Dir = "/models/maya/DeepSeek-V4.1-Flash";
-  deepseek-maya-xs = {
+  ablateDir = "/models/maya/refusal-directions";
+
+  # DeepSeek-V4.1-Flash GSQ-RCO IQ2_XXS on one HIP GPU. Maya indexes the backbone, Engram, vision,
+  # and optional DSpark drafter into this pack; the engine does not read the raw GGUF directory.
+  ds4Pack = "/models/maya/DeepSeek-V4.1-Flash/GSQ-RCO/maya-ds4";
+  deepseek-gsq-rco = rec {
     exe = "${maya}/libexec/maya/maya-ds4";
+    ablate.file = "${ablateDir}/DeepSeek-V4.1-Flash-refusal-direction.gguf";
     args = [
       "--pack"
-      "${ds4Dir}/Maya-XS/maya-ds4"
+      ds4Pack
       "--max-context"
       "1048576" # the model's own reach; ~1.1 KB of caches a position
       "--tp"
@@ -154,19 +157,20 @@
       "--reserve-mib"
       "1024" # hip_reserve_mib on a Linux APU
       # (no --vision off: the engine runs the tower maya-ds4-vision made, indexed into the pack)
-      # The setup writes `none` until its calibration measures drafting faster; this box holds the
-      # whole model, where drafting pays. `none` frees the drafter's memory if it measures slower.
-      # "--dspark"
-      # "on"
+      # DSpark is enabled by default when the pack includes the drafter.
       "--parallel"
-      "4"
+      "2"
+      "--ablate"
+      ablate.file
+      "--ablate-default"
+      "off" # Only requests with ablate=true use the direction.
     ];
     # serve/server.py reads only a boolean "fast_prefill" (DS4_YOCO_CONE): +12-14% prefill at 2-8K, slightly
     # changes the answers
     fast_prefill = true;
 
     cwd = mayaShare;
-    tokenizer = "${ds4Dir}/Maya-XS/maya-ds4/tokenizer";
+    tokenizer = "${ds4Pack}/tokenizer";
     model_name = "deepseek-v4.1-flash";
     backend = "hip";
     gpu = [ 0 ];
@@ -178,7 +182,7 @@
     reasoning_effort = "high";
 
     env = {
-      MAYA_DS4_SLOTS = "32";
+      MAYA_DS4_SLOT_CAP = "32";
       MAYA_DS4_SLOT_GB = "512";
       MAYA_DS4_SLOT_DIR = "${slotDir}/ds4";
       MAYA_DS4_SLOT_KEEP = "1";
@@ -196,52 +200,56 @@
     };
   };
 
-  # maya.py's write_config_ik2 for Maya's Maya-L (NVFP4): the `maya-ik2` engine reading the GGUF in place.
-  # On an APU it keeps every expert in memory (~18 GB, plus 4 GiB of FP8 cache at 256K), small enough
-  # to stay loaded beside DeepSeek's ~121 GB. The folder holds tools/ik2/download.json's files: the
-  # GGUF, the drafter and the vision tower (peasantsmith/Inkling-2-Mini-Maya-GGUF), and maya-ik2-pack's
-  # tokenizer.
-  inklingDir = "/models/maya/Inkling-2-Mini";
-  inkling-maya-l = {
-    exe = "${maya}/libexec/maya/maya-ik2";
+  # maya.py's write_config_qwen4moe for the DASLab GGUF. The engine reads the files in place;
+  # --ple names the table directly so it does not need a symlink named as the second shard.
+  qwen4Dir = "/models/maya/Qwen4-35B";
+  qwen4-gsq-rco = rec {
+    exe = "${maya}/libexec/maya/maya-qwen4moe";
+    ablate.file = "${ablateDir}/Qwen4-35B-A3B-refusal-direction.gguf";
     args = [
+      "--serve"
       "--model"
-      "${inklingDir}/Inkling-2-Mini-Maya-L-NVFP4.gguf"
+      "${qwen4Dir}/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
       "--max-context"
-      "1048576"
-      "--draft"
-      "${inklingDir}/dspark-Inkling-2-Mini-Q8_0.gguf"
-      # `auto` times the drafter against plain decoding at the first start, but only on requests the
-      # server writes into its own data folder, read-only here; without them the engine drafts unmeasured,
-      # so say it outright (`off` to compare by hand).
+      "1048576" # the model's native context limit
+      "--kv"
+      "q8"
+      "--backend"
+      "hip"
+      "--reserve-gb"
+      "1.0"
       "--drafting"
-      "on"
+      "auto" # calibrate the built-in MTP drafter
+      "--cal-file"
+      "${slotDir}/qwen4-gsq-rco-iq3_xxs-cal.json"
+      "--ple"
+      "${qwen4Dir}/ngram/Qwen4-35B-A3B-ngram-BF16.gguf"
+      "--mmproj"
+      "${qwen4Dir}/mmproj-Qwen4-35B-A3B-BF16.gguf"
+      "--ablate"
+      ablate.file
+      "--ablate-default"
+      "off"
     ];
     cwd = mayaShare;
-    tokenizer = "${inklingDir}/maya-ik2/tokenizer";
-    model_name = "inkling-2-mini";
+    tokenizer = "${qwen4Dir}/maya-qwen4moe/tokenizer";
+    model_name = "qwen4-35b-a3b";
     backend = "hip";
     gpu = [ 0 ];
-    # thinkingmachines' generation_config. Effort for requests that name none: `low` (0.2) instead of the
-    # template's `high` (0.9), the quick model's whole point; requests still pick their own.
+    # Qwen/Qwen4-35B-A3B's card, thinking mode
     sampling = {
       temperature = 1.0;
-      top_p = 1.0;
+      top_p = 0.95;
+      top_k = 20;
+      min_p = 0.0;
     };
-    reasoning_effort = "low";
+    reasoning_effort = "high";
     env = {
-      IK2_KV = "fp8";
-      # The prompt GEMMs' measured hipBLASLt kernels; the default store is lt-picks.txt beside the
-      # read-only GGUF, so every start would measure them again
-      IK2_LT_STORE = "${slotDir}/ik2-lt-picks.txt";
-
-      IK2_SESSION_CACHE_GB = "32";
-    };
-    # ik2_vision_step: no text model, the server writes the template's picture markers itself
-    vision = {
-      exe = mayaVision;
-      mmproj = "${inklingDir}/mmproj-Inkling-2-Mini-BF16.gguf";
-      gpu = true;
+      MAYA_Q4_SLOT_KEEP = "1";
+      MAYA_Q4_SLOT_CAP = "16";
+      # Maya saves the most recent conversations on clean exit; the model directory is read-only.
+      MAYA_Q4_SLOT_FILE = "${slotDir}/qwen4-gsq-rco-iq3_xxs.q4slots";
+      MAYA_Q4_SLOT_FILE_MIB = "16384";
     };
   };
 
@@ -316,8 +324,8 @@
     [
       glm-maya-m
       qwen-ud-iq2_xs
-      deepseek-maya-xs
-      inkling-maya-l
+      deepseek-gsq-rco
+      qwen4-gsq-rco
     ];
 in buildEnv {
   name = "inference-engines";
@@ -328,7 +336,8 @@ in buildEnv {
     audiocpp-serve
     (writeTextDir "etc/maya/glm-5.3-flash-maya-m.json" (builtins.toJSON glm-maya-m))
     (writeTextDir "etc/maya/qwen3.8-flash-next-ud-iq2_xs.json" (builtins.toJSON qwen-ud-iq2_xs))
-    (writeTextDir "etc/maya/deepseek-v4.1-flash-maya-xs.json" (builtins.toJSON deepseek-maya-xs))
-    (writeTextDir "etc/maya/inkling-2-mini-maya-l.json" (builtins.toJSON inkling-maya-l))
+    # Keep the filename referenced by the hand-managed llama-swap config.
+    (writeTextDir "etc/maya/deepseek-v4.1-flash-maya-xs.json" (builtins.toJSON deepseek-gsq-rco))
+    (writeTextDir "etc/maya/qwen4-35b-a3b-gsq-rco-iq3-xxs.json" (builtins.toJSON qwen4-gsq-rco))
   ];
 }
