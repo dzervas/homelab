@@ -64,6 +64,77 @@ in {
       kubectl -n postgres exec -i "$PRIMARY" -c postgres -- psql -U postgres -d postgres
     '';
 
+    rclone-refresh = {
+      description = "Reconnect s3ms and deploy its refreshed OneDrive token to rclone";
+      exec = ''
+        set -euo pipefail
+
+        if ! rclone config dump | ${pkgs.jq}/bin/jq -e '
+          .s3ms | objects | select(.type == "onedrive") |
+          (.client_id | strings | length > 0) and (.client_secret | strings | length > 0)
+        ' >/dev/null; then
+          echo 's3ms must be a OneDrive remote with a configured client ID and secret.' >&2
+          exit 1
+        fi
+
+        # Answer only the OAuth prompts. Rclone saves the token before returning the drive selection prompt.
+        step="$(rclone config update s3ms --non-interactive)"
+        if state="$(${pkgs.jq}/bin/jq -er 'select(.Error == "" and .Option.Name == "config_refresh_token") | .State' <<< "$step")"; then
+          step="$(rclone config update s3ms --non-interactive --continue --state "$state" --result true)"
+        fi
+        if ! state="$(${pkgs.jq}/bin/jq -er 'select(.Error == "" and .Option.Name == "config_is_local") | .State' <<< "$step")"; then
+          echo 'Rclone did not offer browser authentication for s3ms.' >&2
+          exit 1
+        fi
+        step="$(rclone config update s3ms --non-interactive --continue --state "$state" --result true)"
+        if ! ${pkgs.jq}/bin/jq -e '.Error == "" and .Option.Name == "config_type"' >/dev/null <<< "$step"; then
+          echo 'Rclone did not finish browser authentication for s3ms.' >&2
+          exit 1
+        fi
+
+        if ! token="$(rclone config dump | ${pkgs.jq}/bin/jq -ce '
+          .s3ms.token | strings | fromjson? | objects |
+          select((.refresh_token | strings | length > 0) and (.expiry | strings | length > 0))
+        ')"; then
+          echo 's3ms has no usable OAuth token in the active rclone config.' >&2
+          exit 1
+        fi
+
+        # Use the local op wrapper for desktop authentication. Pass the item via stdin, not argv.
+        item="$(op item get rclone --vault k8s-secrets --format json --reveal |
+          ${pkgs.jq}/bin/jq -ce --rawfile token <(printf '%s' "$token") '
+            if ([.fields[] | select(.label == "onedrive-token")] | length) != 1 then
+              error("Expected one onedrive-token field on the rclone item")
+            else
+              (.fields[] | select(.label == "onedrive-token") | .value) = $token
+            end
+          ')"
+        printf '%s\n' "$item" | op item edit rclone --vault k8s-secrets >/dev/null
+        unset item token
+
+        es=externalsecret/rclone-secrets-op
+        previous="$(kubectl -n rclone get "$es" -o jsonpath='{.status.refreshTime}')"
+        kubectl -n rclone annotate "$es" --overwrite "force-sync=$(${pkgs.coreutils}/bin/date +%s%N)"
+
+        # Ready can remain true from the previous sync; wait for a new successful refresh.
+        deadline=$((SECONDS + 120))
+        while (( SECONDS < deadline )); do
+          status="$(kubectl -n rclone get "$es" --request-timeout=5s -o json)"
+          if ${pkgs.jq}/bin/jq -e --arg previous "$previous" '
+            (.status.refreshTime // "") > $previous and
+            any(.status.conditions[]?; .type == "Ready" and .status == "True")
+          ' >/dev/null <<< "$status"; then
+            kubectl -n rclone rollout restart statefulset/rclone-rc
+            exec kubectl -n rclone rollout status statefulset/rclone-rc --timeout=120s
+          fi
+          ${pkgs.coreutils}/bin/sleep 2
+        done
+
+        echo 'ExternalSecret did not report a new successful sync; rclone was not restarted.' >&2
+        exit 1
+      '';
+    };
+
     pis-kube.exec = ''
       set -eu
       dir="$DEVENV_STATE/agent-kube"

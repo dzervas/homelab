@@ -16,10 +16,8 @@ local namespace = 'rclone';
 {
   // TODO: Metrics
   // TODO: auth-proxy command to authenticate each user to the correct fs+path
-  // TODO: Fix this:
-  // To refresh:
-  // rclone authorize onedrive <client_id> <client_secret>
-  // paste the output in 1password rclone token config
+  // For manual OneDrive rotation, update onedrive-token in 1Password, refresh the ExternalSecret,
+  // then restart the StatefulSet. rclone.conf should keep token = <onedrive_token>
 
   rcloneRC:
     lab.new('rclone-rc', 'rclone/rclone')
@@ -67,11 +65,44 @@ local namespace = 'rclone';
         SECRET_NAME=rclone-onedrive-token
         NAMESPACE="$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace)"
 
-        # Prepare the rclone.conf
+        read_token() {
+          jq -Rsc 'fromjson? | objects | select(
+            (.refresh_token | strings | length > 0) and
+            (.expiry | strings | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"))
+          )'
+        }
+
+        token_expiry() {
+          [ -n "$1" ] || return 0
+          expiry="$(printf '%s' "$1" | jq -r '.expiry')"
+          date -u -d "$expiry" +%Y-%m-%dT%H:%M:%S.%NZ 2>/dev/null || :
+        }
+
+        op_token=''
+        if [ -f /secret/onedrive-token ]; then
+          op_token="$(read_token </secret/onedrive-token)"
+        fi
+        stored_token="$(kubectl --namespace "$NAMESPACE" get secret "$SECRET_NAME" --ignore-not-found \
+          -o go-template='{{ if .data.onedrive_token }}{{ .data.onedrive_token | base64decode }}{{ end }}')"
+        stored_token="$(printf '%s' "$stored_token" | read_token)"
+        op_expiry="$(token_expiry "$op_token")"
+        stored_expiry="$(token_expiry "$stored_token")"
+
+        # Access-token expiry orders the candidates; even an expired access token can be refreshed.
+        if LC_ALL=C [ "$stored_expiry" \> "$op_expiry" ]; then
+          token="$stored_token"
+          echo 'Using the OneDrive token saved by rclone'
+        elif [ -n "$op_expiry" ]; then
+          token="$op_token"
+          echo 'Using the OneDrive token from 1Password'
+        else
+          echo 'No usable OneDrive token in 1Password or the runtime Secret' >&2
+          exit 1
+        fi
+
         cp "$SOURCE" "$CONFIG"
-        token="$(kubectl --namespace $NAMESPACE get secret $SECRET_NAME -o go-template='{{ .data.onedrive_token | base64decode }}')"
         # Escape for sed replacement.
-        escaped_token="$(printf '%s' "$token" | sed 's/[\/&]/\\&/g')"
+        escaped_token="$(printf '%s' "$token" | sed 's/[\/&\\]/\\&/g')"
         sed -i "s/<onedrive_token>/$escaped_token/" "$CONFIG"
 
         if grep -q '<onedrive_token>' "$CONFIG"; then
@@ -119,10 +150,10 @@ local namespace = 'rclone';
 
             token_b64="$(printf '%s' "$token" | base64 -w0 | tr -d '\n')"
 
-            kubectl patch secret "$SECRET_NAME" --namespace $NAMESPACE --type=merge \
-                --patch='{"data":{"onedrive_token":'"$token_b64"'}}'
-
-            last_hash="$settled_hash"
+            if kubectl patch secret "$SECRET_NAME" --namespace $NAMESPACE --type=merge \
+                --patch='{"data":{"onedrive_token":'"$token_b64"'}}'; then
+                last_hash="$settled_hash"
+            fi
         done
       |||])
     )
