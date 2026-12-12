@@ -1,9 +1,4 @@
-{
-  inferenceEngines,
-  lib,
-  pkgs,
-  ...
-}: let
+{ inferenceEngines, lib, pkgs, ... }: let
   # One key per client, so a single one can be revoked. Each reads LLM0_KEY_<NAME> from
   # environmentFile (a 32-byte hex key: openssl rand -hex 32); changing it needs a caddy restart,
   # since {env.*} is read from the process environment
@@ -15,11 +10,13 @@
   apiKeys = map (client: "{env.API_KEY_${lib.toUpper client}}") apiKeyClients;
 
   # Advertise the opt-in aliases from llama-swap's setParamsByID without loading separate engines.
-  llamaCatalog = lib.concatMap (model:
+  llamaCatalog = lib.concatMap (
+    model:
     [ model ]
-    ++ lib.optional
-      (lib.elem model.id [ "deepseek-v4.1-flash" "qwen4-35b-a3b" ])
-      (model // { id = "${model.id}-ablate"; })
+    ++ lib.optional (lib.elem model.id [
+      "deepseek-v4.1-flash"
+      "qwen4-35b-a3b"
+    ]) (model // { id = "${model.id}-ablate"; })
   ) inferenceEngines.catalog;
 
   # pi's llama.cpp provider (/login llama.cpp with https://llm0.dzerv.art) discovers models from a
@@ -27,26 +24,36 @@
   # llama-swap's own /models lacks what pi needs to list a model that isn't running, and its /props
   # would start the model it names, so both are answered from here.
   llamaRouter = pkgs.linkFarm "llm0-llama-router" {
-    "models.json" = pkgs.writeText "models.json" (builtins.toJSON {
-      object = "list";
-      data = map (model: {
-        inherit (model) id;
-        object = "model";
-        owned_by = "llama-swap";
-        # pi only lists loaded (or sleeping) models and only reads a loaded one's /props. llama-swap
-        # starts any of them on its first request anyway.
-        status.value = "loaded";
-        meta.n_ctx = model.context;
-        architecture = {
-          input_modalities = ["text" "image"]; # all four read pictures (DeepSeek's engine with its own tower)
-          output_modalities = ["text"];
-        };
-      }) llamaCatalog;
-    });
+    "models.json" = pkgs.writeText "models.json" (
+      builtins.toJSON {
+        object = "list";
+        data = map (model: {
+          inherit (model) id;
+          object = "model";
+          owned_by = "llama-swap";
+          # pi only lists loaded (or sleeping) models and only reads a loaded one's /props. llama-swap
+          # starts any of them on its first request anyway.
+          status.value = "loaded";
+          meta.n_ctx = model.context;
+          architecture = {
+            input_modalities = [
+              "text"
+              "image"
+            ]; # all four read pictures (DeepSeek's engine with its own tower)
+            output_modalities = [ "text" ];
+          };
+        }) llamaCatalog;
+      }
+    );
     # pi only checks whether the template mentions enable_thinking: if so it toggles thinking with
     # chat_template_kwargs.enable_thinking, which every Maya engine honours. A request that sends it skips
     # the run config's reasoning_effort, so thinking on means the template's default level.
-    "props.json" = pkgs.writeText "props.json" (builtins.toJSON {chat_template = "enable_thinking";});
+    "props.json" = pkgs.writeText "props.json" (
+      builtins.toJSON {
+        chat_template = "enable_thinking";
+        chat_template_caps.supports_reasoning_effort = true;
+      }
+    );
   };
 in {
   services.caddy = {
