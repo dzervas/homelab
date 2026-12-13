@@ -19,11 +19,48 @@
     ]) (model // { id = "${model.id}-ablate"; })
   ) inferenceEngines.catalog;
 
+  # llama.cpp reports the levels a model's chat template honours, lowest first
+  # (chat_template_caps.reasoning_effort_levels since ggml-org/llama.cpp#31271). These are the levels
+  # each Maya engine accepts: GLM's template renders Low/High and falls back to Max, DeepSeek's encoder
+  # Low/High/Max, Qwen3.8 Low/Medium/xhigh, Qwen4 Low/High/xhigh.
+  thinkingLevels = {
+    "glm-5.3-flash" = [ "low" "high" "max" ];
+    "qwen3.8-flash-next" = [ "low" "medium" "xhigh" ];
+    "deepseek-v4.1-flash" = [ "low" "high" "max" ];
+    "qwen4-35b-a3b" = [ "low" "high" "xhigh" ];
+  };
+
+  # The template line pi falls back to when a model reports no levels. GLM's template has no
+  # enable_thinking; the rest do. With levels reported, pi uses chat_template_kwargs.reasoning_effort.
+  chatTemplate = {
+    "glm-5.3-flash" = "reasoning_effort";
+    "qwen3.8-flash-next" = "enable_thinking";
+    "deepseek-v4.1-flash" = "enable_thinking";
+    "qwen4-35b-a3b" = "enable_thinking";
+  };
+
+  # One props file per model (and its -ablate alias): pi asks /props?model=<id>, so a shared props
+  # file cannot report each model's levels and made /thinking offer off/medium for every model.
+  llamaProps = lib.listToAttrs (map (
+    model: let
+      family = lib.removeSuffix "-ablate" model.id;
+    in {
+      name = "${model.id}.json";
+      value = pkgs.writeText "${model.id}.json" (builtins.toJSON {
+        chat_template = chatTemplate.${family};
+        chat_template_caps = {
+          supports_reasoning_effort = true;
+          reasoning_effort_levels = thinkingLevels.${family};
+        };
+      });
+    }
+  ) llamaCatalog);
+
   # pi's llama.cpp provider (/login llama.cpp with https://llm0.dzerv.art) discovers models from a
   # llama.cpp router's GET /models and GET /props?model=, then infers through /v1/chat/completions.
   # llama-swap's own /models lacks what pi needs to list a model that isn't running, and its /props
   # would start the model it names, so both are answered from here.
-  llamaRouter = pkgs.linkFarm "llm0-llama-router" {
+  llamaRouter = pkgs.linkFarm "llm0-llama-router" (llamaProps // {
     "models.json" = pkgs.writeText "models.json" (
       builtins.toJSON {
         object = "list";
@@ -45,16 +82,16 @@
         }) llamaCatalog;
       }
     );
-    # pi only checks whether the template mentions enable_thinking: if so it toggles thinking with
-    # chat_template_kwargs.enable_thinking, which every Maya engine honours. A request that sends it skips
-    # the run config's reasoning_effort, so thinking on means the template's default level.
+    # Router props for a /props with no model: pi uses models_autoload only; model-specific props
+    # come from llamaProps above.
     "props.json" = pkgs.writeText "props.json" (
       builtins.toJSON {
-        chat_template = "enable_thinking";
+        models_autoload = false;
+        chat_template = "reasoning_effort";
         chat_template_caps.supports_reasoning_effort = true;
       }
     );
-  };
+  });
 in {
   services.caddy = {
     enable = true;
@@ -84,9 +121,18 @@ in {
         method GET
         path /v1/models
       }
-      @llamaRouter {
+      @llamaRouterModels {
         method GET
-        path /models /props
+        path /models
+      }
+      @llamaRouterProps {
+        method GET
+        path /props
+        expression `{query.model} != ""`
+      }
+      @llamaRouterPropsAll {
+        method GET
+        path /props
       }
       @inference {
         method POST
@@ -126,9 +172,19 @@ in {
         request_header -X-Api-Key
         reverse_proxy 127.0.0.1:8080 # llama-swap.nix
       }
-      handle @llamaRouter {
+      handle @llamaRouterProps {
         root * ${llamaRouter}
-        rewrite * {path}.json
+        rewrite * /{query.model}.json
+        file_server
+      }
+      handle @llamaRouterModels {
+        root * ${llamaRouter}
+        rewrite * /models.json
+        file_server
+      }
+      handle @llamaRouterPropsAll {
+        root * ${llamaRouter}
+        rewrite * /props.json
         file_server
       }
       handle @inference {
