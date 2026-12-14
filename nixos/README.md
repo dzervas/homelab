@@ -59,6 +59,29 @@ touch /etc/k3s-token && chmod 400 /etc/k3s-token && vim /etc/k3s-token
 # paste the token
 ```
 
+Provision the node's Harmonia signing key as root, then start the cache
+socket. Keep the private key on the node; the last command prints only the
+public key.
+
+```bash
+umask 077
+install -d -m 0700 /var/lib/harmonia
+key=/var/lib/harmonia/cache-signing-key
+if [ ! -s "$key" ]; then
+  nix key generate-secret --key-name "$(hostname -s)-harmonia-1" > "$key"
+fi
+systemctl start harmonia.socket
+nix key convert-secret-to-public < "$key"
+```
+
+Append the public key to the space-separated `extra-trusted-public-keys`
+line in `WOODPECKER_ENVIRONMENT` in the `woodpecker-server` 1Password item.
+After the secret syncs, restart the Woodpecker server. Add the node's name
+and WireGuard IP to
+[`woodpecker/harmonia.libsonnet`](../envs/forgejo/woodpecker/harmonia.libsonnet)
+and apply the updated `EndpointSlice/harmonia` so jobs on the node can
+reach its cache.
+
 ## Migrate k3s node to nixos
 
 ```bash

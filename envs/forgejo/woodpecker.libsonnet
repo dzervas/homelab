@@ -1,4 +1,5 @@
 local workers = import './woodpecker/agent.libsonnet';
+local harmonia = import './woodpecker/harmonia.libsonnet';
 local policy = import './woodpecker/policy.libsonnet';
 local opsecretLib = import 'docker-service/opsecret.libsonnet';
 local externalSecrets = import 'external-secrets.libsonnet';
@@ -30,12 +31,6 @@ local grpcSecretName = 'woodpecker-grpc-secret';
             egress: {
               extra: [
                 {
-                  ports: [{ port: 80, protocol: 'TCP' }],
-                  to: [{
-                    podSelector: { matchLabels: { app: 'forgejo' } },
-                  }],
-                },
-                {
                   ports: [{ port: 10443, protocol: 'TCP' }],
                   to: [{
                     namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'traefik' } },
@@ -52,6 +47,9 @@ local grpcSecretName = 'woodpecker-grpc-secret';
           createAgentSecret: false,
           extraSecretNamesForEnvFrom: [
             'woodpecker-agent-op',
+            // WOODPECKER_ENVIRONMENT sets the global job defaults (literal newline before the second setting):
+            // NIX_CONFIG:extra-substituters = http://harmonia.forgejo.svc:5000
+            // extra-trusted-public-keys = <space-separated node public keys>
             'woodpecker-server-op',
             grpcSecretName,
           ],
@@ -62,8 +60,8 @@ local grpcSecretName = 'woodpecker-grpc-secret';
             WOODPECKER_AUTHENTICATE_PUBLIC_REPOS: 'true',
 
             WOODPECKER_FORGEJO: 'true',
-            WOODPECKER_FORGEJO_URL: 'http://forgejo',
-            WOODPECKER_EXPERT_FORGE_OAUTH_HOST: 'https://git.vpn.dzerv.art',
+            // CI_FORGE_URL must also resolve in job pods outside the Forgejo namespace
+            WOODPECKER_FORGEJO_URL: 'https://git.vpn.dzerv.art',
             WOODPECKER_FORCE_IGNORE_SERVICE_FAILURE: 'false',
 
             WOODPECKER_EXPERT_WEBHOOK_HOST: 'http://woodpecker-server',
@@ -145,4 +143,5 @@ local grpcSecretName = 'woodpecker-grpc-secret';
       ],
     },
   },
+  nixCache: harmonia,
 } + workers + policy

@@ -64,11 +64,17 @@ lab {
   withPublicHttp(port, fqdn, name=null, matches=null)::
     lab.withPort(commonHttpOptions(port, fqdn, name, matches, 'http', [])),
   withPublicTCP(port, sectionName, name=null)::
+    local routeName = routeNameFor(name, 'tcp', port);
     lab.withPort({
       port: port,
-      name: if name != null then name else '%s-%d' % ['tcp', port],
+      name: routeName,
       tcpRoute: { gateway: traefik(sectionName) },
-    }),
+    }) + {
+      // The cluster serves TCPRoute v1; labsonnet's builder still emits v1alpha2
+      routing+: {
+        [routeName]+: { apiVersion: 'gateway.networking.k8s.io/v1' },
+      },
+    },
 
   // magicentry: { name: 'Display Name', realms: 'admin' } to gate the route behind magicentry
   withVpnHttp(port, fqdn, cidrs=null, name=null, magicentry=null)::

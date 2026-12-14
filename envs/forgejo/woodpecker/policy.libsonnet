@@ -337,7 +337,15 @@ local security = |||
     + ciliumPolicy.metadata.withNamespace('traefik')
     + ciliumPolicy.spec.endpointSelector.withMatchLabels({ 'app.kubernetes.io/name': 'traefik' })
     + ciliumPolicy.spec.withIngress([{
-      fromEndpoints: [{ matchLabels: { 'k8s:io.kubernetes.pod.namespace': namespace } }],
+      fromEndpoints: [
+        { matchLabels: { 'k8s:io.kubernetes.pod.namespace': namespace } },
+        // The server shares the jobs' HTTPS Forgejo URL
+        { matchLabels: {
+          'k8s:io.kubernetes.pod.namespace': 'forgejo',
+          'k8s:app.kubernetes.io/instance': 'woodpecker',
+          'k8s:app.kubernetes.io/name': 'server',
+        } },
+      ],
       toPorts: [{ ports: [{ port: '10443', protocol: 'TCP' }] }],
     }]),
 }

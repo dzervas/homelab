@@ -18,6 +18,7 @@ in
     ./containerd.nix
     ./etcd.nix
     ./firewall.nix
+    ./harmonia.nix
     ./kernel.nix
     ./metrics.nix
     ./sysbox.nix
