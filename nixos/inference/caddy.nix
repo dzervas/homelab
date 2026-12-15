@@ -51,6 +51,11 @@
         chat_template_caps = {
           supports_reasoning_effort = true;
           reasoning_effort_levels = thinkingLevels.${family};
+        }
+        # 1214 preserves system messages inside the conversation. This discovery extension is
+        # separate from llama.cpp's supports_system_role, which only checks a leading message.
+        // lib.optionalAttrs (family == "deepseek-v4.1-flash") {
+          supports_mid_conversation_system_messages = true;
         };
       });
     }

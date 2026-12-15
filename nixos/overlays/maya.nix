@@ -16,14 +16,14 @@
   gpuTargets ? [ "gfx1151" ],
 }:
 let
-  version = "1.2.11";
+  version = "1.2.18";
   rev = "c4effee67cb95fb4303720919b075fddf04b4e69"; # v1.1.55, for `maya --version`
 
   src = fetchFromGitHub {
     owner = "mw00";
     repo = "project-maya";
     tag = "v${version}";
-    hash = "sha256-q5pSZaUehaqsKdo1zDhFv8FiOvGZT8UuKannWVpOrfg=";
+    hash = "sha256-UuMfemw10xJLoOE16M3iYcFl13/vEBsBgX60jQVbnU0=";
   };
 
   # The ggml Maya is built and tested against (third_party/ggml/VERSION.txt); the pack tool reads GGUFs
@@ -230,20 +230,14 @@ stdenv.mkDerivation (finalAttrs: {
       '';
     };
 
-    # maya.py's ds4_pack_step for a GGUF quant: tools/ds4/pack_gguf.py writes <model>/maya-ds4,
-    # indexing the shards in place, the Engram tables and the DSpark drafter
+    # Use the packer's own flags: --engram is optional for GGUFs that already contain the tables,
+    # and --vision and --drafter can point at assets that are not in the default sibling directories.
     ds4-pack = writeShellApplication {
       name = "maya-ds4-pack";
       runtimeInputs = [ python ];
       text = ''
-        if [ $# -ne 3 ]; then
-          echo "usage: maya-ds4-pack <model dir with the shards> <Engram tables dir> <drafter .json>" >&2
-          exit 1
-        fi
         export STRATA_GGUF_PY=${llamaSrc}/gguf-py
-        python ${finalAttrs.finalPackage}/share/maya/tools/ds4/pack_gguf.py \
-          --model "$(realpath "$1")" --engram "$(realpath "$2")" --drafter "$(realpath "$3")"
-        echo "pack: $(realpath "$1")/maya-ds4"
+        exec python ${finalAttrs.finalPackage}/share/maya/tools/ds4/pack_gguf.py "$@"
       '';
     };
 

@@ -1,7 +1,7 @@
 # Prometheus metrics from llama-swap's activity API (/api/metrics/activity and /api/metrics/stats): per-request
 # decode/prefill speed, time to first token, context size, cache and speculative-draft token counts. llama-swap's
 # own /metrics only covers the machine (checked up to v278).
-# A single script with no packaging of its own, so it's installed as is
+# A single script with no packaging of its own.
 {
   fetchFromGitHub,
   lib,
@@ -19,7 +19,15 @@ python3Packages.buildPythonApplication {
     hash = "sha256-fNecQRH0FF49rZxw7MpTDzH8ZPMz/4ckMCYL/OgXh6o=";
   };
 
+  patches = [ ./llamaswap-exporter-drafts.patch ];
+
   dependencies = [ python3Packages.prometheus-client ];
+
+  checkPhase = ''
+    runHook preCheck
+    python -m unittest discover
+    runHook postCheck
+  '';
 
   installPhase = ''
     runHook preInstall

@@ -102,6 +102,8 @@ in {
         EXPORTER_PORT = toString llamaswapExporterPort;
         # A handful of models, so the per-model split stays small
         HISTOGRAM_MODEL_LABEL = "1";
+        # Read native DSpark counters from already-loaded engines without routing inference requests.
+        MAYA_DRAFT_METRICS = "1";
       };
       serviceConfig = {
         ExecStart = lib.getExe pkgs.llamaswap-exporter;

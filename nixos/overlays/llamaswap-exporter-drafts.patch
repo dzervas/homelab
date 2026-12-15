@@ -1,0 +1,163 @@
+--- a/llamaswap_exporter.py
++++ b/llamaswap_exporter.py
+@@ -19,13 +19,17 @@
+                          (default 8192,32768,65536,131072)
+   HISTOGRAM_MODEL_LABEL  1 = add a model label to request histograms (default 0)
+ """
++import http.client
+ import json
+ import os
+ import sys
+ import time
+ import urllib.request
++from urllib.parse import urlsplit
+ 
+ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, Info, start_http_server
++from prometheus_client.core import CounterMetricFamily
++from prometheus_client.parser import text_string_to_metric_families
+ 
+ MAX_HISTOGRAM_MODELS = 32
+ OTHER_MODEL = "__other__"
+@@ -50,7 +54,7 @@
+ 
+ class Exporter:
+     def __init__(self, base_url, api_key=None, activity_limit=200, depth_buckets="8192,32768,65536,131072",
+-                 input_includes_cache=True, registry=None, fetch=None, *, histogram_model_label=False):
++                 input_includes_cache=True, registry=None, fetch=None, *, histogram_model_label=False, maya_draft_metrics=False):
+         self.input_includes_cache = input_includes_cache
+         self.base = base_url.rstrip("/")
+         self.api_key = api_key
+@@ -99,9 +103,9 @@
+                                      model_labels,
+                                      buckets=(1024, 4096, 8192, 16384, 32768, 65536, 98304, 131072, 196608, 262144),
+                                      registry=r)
+-        self.draft_total = Counter("llamaswap_request_draft_tokens", "Speculative draft tokens proposed", registry=r)
++        self.draft_total = Counter("llamaswap_request_draft_tokens", "Speculative draft tokens proposed", model_labels, registry=r)
+         self.draft_acc = Counter("llamaswap_request_draft_accepted_tokens", "Speculative draft tokens accepted",
+-                                 registry=r)
++                                 model_labels, registry=r)
+         self.status = Counter("llamaswap_request_status", "Finished requests by HTTP status", ["code"], registry=r)
+         self.missed = Counter("llamaswap_exporter_missed_requests",
+                               "Requests that finished between polls but fell off the activity page", registry=r)
+@@ -111,6 +115,50 @@
+                 self.decode_tps.labels(label)
+             self.decode_tps.labels(self.top)
+         self.status.labels("200")
++        if maya_draft_metrics:
++            r.register(self)
++
++    def collect(self):
++        """Scrape Maya's native DSpark pair directly from already-running local engines."""
++        offered = CounterMetricFamily("llamaswap_dspark_draft_tokens", "DSpark drafts sent to verification",
++                                      labels=["model"])
++        accepted = CounterMetricFamily("llamaswap_dspark_draft_accepted_tokens", "DSpark drafts accepted",
++                                       labels=["model"])
++        try:
++            running = self.fetch("/running").get("running") or []
++        except (OSError, ValueError):
++            return
++        names = {"maya:dspark_drafts_offered_total", "maya:dspark_drafts_accepted_total"}
++        for entry in running:
++            if entry.get("state") != "ready" or not entry.get("model"):
++                continue
++            try:
++                proxy = urlsplit(entry.get("proxy") or "")
++                if (proxy.scheme != "http" or proxy.hostname not in ("localhost", "127.0.0.1", "::1")
++                        or proxy.port is None or proxy.username is not None):
++                    continue
++                # Bypass /upstream: polling should neither wake a model nor keep it from unloading.
++                conn = http.client.HTTPConnection(proxy.hostname, proxy.port, timeout=2)
++                try:
++                    conn.request("GET", proxy.path.rstrip("/") + "/metrics")
++                    response = conn.getresponse()
++                    if response.status != 200:
++                        continue
++                    metrics = response.read(1024 * 1024).decode()
++                finally:
++                    conn.close()
++                counts = {sample.name: sample.value for family in text_string_to_metric_families(metrics)
++                          for sample in family.samples if sample.name in names}
++            except (OSError, ValueError, http.client.HTTPException):
++                # The engine may unload between discovery and the scrape.
++                continue
++            n = counts.get("maya:dspark_drafts_offered_total")
++            k = counts.get("maya:dspark_drafts_accepted_total")
++            if n is not None and k is not None and 0 <= k <= n < float("inf"):
++                offered.add_metric([entry["model"]], n)
++                accepted.add_metric([entry["model"]], k)
++        yield offered
++        yield accepted
+ 
+     def _fetch(self, path):
+         request = urllib.request.Request(self.base + path)
+@@ -168,8 +216,12 @@
+             if prompt > 0 and pps > 0:
+                 duration = self.prefill_s.labels(*model) if model else self.prefill_s
+                 duration.observe(prompt / pps)
+-            self.draft_total.inc(max(t.get("draft_tokens", 0) or 0, 0))
+-            self.draft_acc.inc(max(t.get("draft_acc_tokens", 0) or 0, 0))
++            drafted, kept = t.get("draft_tokens"), t.get("draft_acc_tokens")
++            if drafted is not None and kept is not None and 0 <= kept <= drafted and drafted > 0:
++                total = self.draft_total.labels(*model) if model else self.draft_total
++                accepted = self.draft_acc.labels(*model) if model else self.draft_acc
++                total.inc(drafted)
++                accepted.inc(kept)
+         self.seen_id = latest_id
+ 
+     def poll(self):
+@@ -209,7 +261,8 @@
+                         activity_limit=_env_int("ACTIVITY_LIMIT", 200),
+                         depth_buckets=os.environ.get("DEPTH_BUCKETS", "8192,32768,65536,131072"),
+                         input_includes_cache=os.environ.get("INPUT_INCLUDES_CACHE", "1") != "0",
+-                        histogram_model_label=os.environ.get("HISTOGRAM_MODEL_LABEL") == "1")
++                        histogram_model_label=os.environ.get("HISTOGRAM_MODEL_LABEL") == "1",
++                        maya_draft_metrics=os.environ.get("MAYA_DRAFT_METRICS") == "1")
+     listen, port = os.environ.get("EXPORTER_LISTEN", "0.0.0.0"), _env_int("EXPORTER_PORT", 9105)
+     interval = float(os.environ.get("POLL_INTERVAL", "15"))
+     start_http_server(port, addr=listen, registry=exporter.registry)
+--- a/tests/test_exporter.py
++++ b/tests/test_exporter.py
+@@ -96,6 +96,43 @@
+                                                   {"model": "model-0", "depth": "0-8k"}), 1)
+         self.assertEqual(len(x.histogram_models), lx.MAX_HISTOGRAM_MODELS)
+ 
++    def test_drafts_by_model_skip_missing_counts(self):
++        x = lx.Exporter("http://swap", histogram_model_label=True)
++        x.observe([])
++        x.observe([record(1, draft=8, acc=6, model="deepseek"),
++                   record(2, draft=9, acc=0, model="qwen"),
++                   record(3, draft=-1, acc=-1, model="hipfire"),
++                   record(4, draft=5, acc=-1, model="incomplete")])
++        for model, offered, accepted in [("deepseek", 8, 6), ("qwen", 9, 0),
++                                         ("hipfire", None, None), ("incomplete", None, None)]:
++            self.assertEqual(x.registry.get_sample_value("llamaswap_request_draft_tokens_total",
++                                                         {"model": model}), offered)
++            self.assertEqual(x.registry.get_sample_value("llamaswap_request_draft_accepted_tokens_total",
++                                                         {"model": model}), accepted)
++
++    def test_dsplit_reads_only_native_metrics_of_ready_local_engines(self):
++        running = {"running": [{"model": model, "state": state, "proxy": proxy} for model, state, proxy in (
++            ("deepseek", "ready", "http://127.0.0.1:8001"), ("hipfire", "ready", "http://localhost:8002"),
++            ("cold", "starting", "http://localhost:8003"), ("remote", "ready", "http://remote:8004"),
++        )]}
++        x = lx.Exporter("http://swap", fetch=lambda _: running, maya_draft_metrics=True)
++        maya, hipfire = mock.Mock(), mock.Mock()
++        for conn, body in [(maya, b"# TYPE maya:dspark_drafts_offered_total counter\n"
++                                  b"maya:dspark_drafts_offered_total 20\n"
++                                  b"# TYPE maya:dspark_drafts_accepted_total counter\n"
++                                  b"maya:dspark_drafts_accepted_total 12\n"),
++                           (hipfire, b"hipfire_requests_total 5\n")]:
++            conn.getresponse.return_value.status = 200
++            conn.getresponse.return_value.read.return_value = body
++        with mock.patch.object(lx.http.client, "HTTPConnection", side_effect=[maya, hipfire]) as connect:
++            text = generate_latest(x.registry)
++        self.assertIn(b'llamaswap_dspark_draft_tokens_total{model="deepseek"} 20.0', text)
++        self.assertIn(b'llamaswap_dspark_draft_accepted_tokens_total{model="deepseek"} 12.0', text)
++        self.assertNotIn(b'model="hipfire"', text)
++        self.assertEqual(connect.call_count, 2)
++        maya.request.assert_called_once_with("GET", "/metrics")
++        hipfire.request.assert_called_once_with("GET", "/metrics")
++
+     def test_failure_sets_up_zero_and_keeps_values(self):
+         self.x.poll()
+         self.api.fail = True

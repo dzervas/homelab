@@ -71,21 +71,21 @@ local vmRule = vm.operator.v1beta1.vmRule;
           description: 'Only {{ $value | humanizePercentage }} of the prompt tokens llm0 processed in the last 3h came from the prompt cache, so long sessions are being re-read from scratch. https://grafana.vpn.dzerv.art/d/llm0/llm0',
         },
       }, {
-        // Normally 30-60% (Inkling ~30%, DeepSeek ~60%, 2026-12-03). Past 2000 drafted tokens, so a couple
-        // of short answers can't fire it
+        // Per model so another engine's drafts cannot hide a regression. The model-labelled
+        // counters appear on first use; increase_pure includes their first sample.
         alert: 'Llm0DraftAcceptanceLow',
         expr: |||
           (
-            increase(llamaswap_request_draft_accepted_tokens_total{instance="llm0"}[1h])
-              / increase(llamaswap_request_draft_tokens_total{instance="llm0"}[1h])
+            increase_pure(llamaswap_request_draft_accepted_tokens_total{instance="llm0",model!=""}[1h])
+              / increase_pure(llamaswap_request_draft_tokens_total{instance="llm0",model!=""}[1h])
           ) < 0.1
-          and increase(llamaswap_request_draft_tokens_total{instance="llm0"}[1h]) > 2000
+          and increase_pure(llamaswap_request_draft_tokens_total{instance="llm0",model!=""}[1h]) > 2000
         |||,
         'for': '30m',
         labels: { severity: 'warning' },
         annotations: {
-          summary: 'llm0 speculative draft acceptance is low',
-          description: 'Only {{ $value | humanizePercentage }} of the draft tokens llm0 proposed in the last hour were accepted; speculative decoding is mostly wasted work. https://grafana.vpn.dzerv.art/d/llm0/llm0',
+          summary: 'llm0 speculative draft acceptance is low for {{ $labels.model }}',
+          description: 'Only {{ $value | humanizePercentage }} of verified draft tokens for {{ $labels.model }} were accepted in the last hour. https://grafana.vpn.dzerv.art/d/llm0/llm0',
         },
       }],
     }]),

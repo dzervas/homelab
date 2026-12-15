@@ -139,12 +139,14 @@
 
   ablateDir = "/models/maya/refusal-directions";
 
-  # DeepSeek-V4.1-Flash GSQ-RCO IQ2_XXS on one HIP GPU. Maya indexes the backbone, Engram, vision,
-  # and optional DSpark drafter into this pack; the engine does not read the raw GGUF directory.
-  ds4Pack = "/models/maya/DeepSeek-V4.1-Flash/GSQ-RCO/maya-ds4";
-  deepseek-gsq-rco = rec {
+  # DeepSeek-V4.1-Flash-1214 Maya-XS (IQ1_S) on one HIP GPU. Shards 4 and 5 hold the Engram tables;
+  # the pack indexes all five shards and the matching vision and DSpark files in place.
+  ds4Dir = "/models/maya/DeepSeek-V4.1-Flash-1214";
+  ds4Pack = "${ds4Dir}/Maya-XS/maya-ds4";
+  deepseek-maya-xs = rec {
     exe = "${maya}/libexec/maya/maya-ds4";
-    ablate.file = "${ablateDir}/DeepSeek-V4.1-Flash-refusal-direction.gguf";
+    # The published .bin is a GGUF control vector specific to 1214.
+    ablate.file = "${ablateDir}/DeepSeek-V4.1-Flash-1214-refusal-direction.bin";
     args = [
       "--pack"
       ds4Pack
@@ -156,8 +158,7 @@
       "on" # one GPU: the chunked prompt path
       "--reserve-mib"
       "1024" # hip_reserve_mib on a Linux APU
-      # (no --vision off: the engine runs the tower maya-ds4-vision made, indexed into the pack)
-      # DSpark is enabled by default when the pack includes the drafter.
+      # Vision and DSpark are enabled by default when the pack includes them.
       "--parallel"
       "2"
       "--ablate"
@@ -184,7 +185,7 @@
     env = {
       MAYA_DS4_SLOT_CAP = "32";
       MAYA_DS4_SLOT_GB = "512";
-      MAYA_DS4_SLOT_DIR = "${slotDir}/ds4";
+      MAYA_DS4_SLOT_DIR = "${slotDir}/ds4-1214"; # Keep the old checkpoint's slots intact for rollback.
       MAYA_DS4_SLOT_KEEP = "1";
       MAYA_DS4_SLOT_DAYS = "7";
 
@@ -324,7 +325,7 @@
     [
       glm-maya-m
       qwen-ud-iq2_xs
-      deepseek-gsq-rco
+      deepseek-maya-xs
       qwen4-gsq-rco
     ];
 in buildEnv {
@@ -337,7 +338,7 @@ in buildEnv {
     (writeTextDir "etc/maya/glm-5.3-flash-maya-m.json" (builtins.toJSON glm-maya-m))
     (writeTextDir "etc/maya/qwen3.8-flash-next-ud-iq2_xs.json" (builtins.toJSON qwen-ud-iq2_xs))
     # Keep the filename referenced by the hand-managed llama-swap config.
-    (writeTextDir "etc/maya/deepseek-v4.1-flash-maya-xs.json" (builtins.toJSON deepseek-gsq-rco))
+    (writeTextDir "etc/maya/deepseek-v4.1-flash-maya-xs.json" (builtins.toJSON deepseek-maya-xs))
     (writeTextDir "etc/maya/qwen4-35b-a3b-gsq-rco-iq3-xxs.json" (builtins.toJSON qwen4-gsq-rco))
   ];
 }
