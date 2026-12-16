@@ -23,6 +23,7 @@
 !/nixos/disk
 !/nixos/hosts
 !/nixos/inference
+!/nixos/inference/engines
 !/nixos/overlays
 !/nixos/rke2
 !/nixos/system

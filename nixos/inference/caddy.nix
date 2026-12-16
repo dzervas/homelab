@@ -9,57 +9,11 @@
   ];
   apiKeys = map (client: "{env.API_KEY_${lib.toUpper client}}") apiKeyClients;
 
-  # Advertise the opt-in aliases from llama-swap's setParamsByID without loading separate engines.
-  llamaCatalog = lib.concatMap (
-    model:
-    [ model ]
-    ++ lib.optional (lib.elem model.id [
-      "deepseek-v4.1-flash"
-      "qwen4-35b-a3b"
-    ]) (model // { id = "${model.id}-ablate"; })
-  ) inferenceEngines.catalog;
-
-  # llama.cpp reports the levels a model's chat template honours, lowest first
-  # (chat_template_caps.reasoning_effort_levels since ggml-org/llama.cpp#31271). These are the levels
-  # each Maya engine accepts: GLM's template renders Low/High and falls back to Max, DeepSeek's encoder
-  # Low/High/Max, Qwen3.8 Low/Medium/xhigh, Qwen4 Low/High/xhigh.
-  thinkingLevels = {
-    "glm-5.3-flash" = [ "low" "high" "max" ];
-    "qwen3.8-flash-next" = [ "low" "medium" "xhigh" ];
-    "deepseek-v4.1-flash" = [ "low" "high" "max" ];
-    "qwen4-35b-a3b" = [ "low" "high" "xhigh" ];
-  };
-
-  # The template line pi falls back to when a model reports no levels. GLM's template has no
-  # enable_thinking; the rest do. With levels reported, pi uses chat_template_kwargs.reasoning_effort.
-  chatTemplate = {
-    "glm-5.3-flash" = "reasoning_effort";
-    "qwen3.8-flash-next" = "enable_thinking";
-    "deepseek-v4.1-flash" = "enable_thinking";
-    "qwen4-35b-a3b" = "enable_thinking";
-  };
-
-  # One props file per model (and its -ablate alias): pi asks /props?model=<id>, so a shared props
-  # file cannot report each model's levels and made /thinking offer off/medium for every model.
-  llamaProps = lib.listToAttrs (map (
-    model: let
-      family = lib.removeSuffix "-ablate" model.id;
-    in {
-      name = "${model.id}.json";
-      value = pkgs.writeText "${model.id}.json" (builtins.toJSON {
-        chat_template = chatTemplate.${family};
-        chat_template_caps = {
-          supports_reasoning_effort = true;
-          reasoning_effort_levels = thinkingLevels.${family};
-        }
-        # 1214 preserves system messages inside the conversation. This discovery extension is
-        # separate from llama.cpp's supports_system_role, which only checks a leading message.
-        // lib.optionalAttrs (family == "deepseek-v4.1-flash") {
-          supports_mid_conversation_system_messages = true;
-        };
-      });
-    }
-  ) llamaCatalog);
+  # Pi asks /props?model=<id>; in particular, Maya's thinking levels differ by model.
+  llamaProps = lib.listToAttrs (map (model: {
+    name = "${model.id}.json";
+    value = pkgs.writeText "${model.id}.json" (builtins.toJSON model.props);
+  }) inferenceEngines.catalog);
 
   # pi's llama.cpp provider (/login llama.cpp with https://llm0.dzerv.art) discovers models from a
   # llama.cpp router's GET /models and GET /props?model=, then infers through /v1/chat/completions.
@@ -78,13 +32,10 @@
           status.value = "loaded";
           meta.n_ctx = model.context;
           architecture = {
-            input_modalities = [
-              "text"
-              "image"
-            ]; # all four read pictures (DeepSeek's engine with its own tower)
-            output_modalities = [ "text" ];
+            input_modalities = model.inputs;
+            output_modalities = model.outputs;
           };
-        }) llamaCatalog;
+        }) inferenceEngines.catalog;
       }
     );
     # Router props for a /props with no model: pi uses models_autoload only; model-specific props
@@ -141,7 +92,7 @@ in {
       }
       @inference {
         method POST
-        path /v1/chat/completions /v1/messages /v1/messages/count_tokens /v1/responses /v1/audio/speech
+        path /v1/chat/completions /v1/messages /v1/messages/count_tokens /v1/responses /v1/audio/speech /v1/systemone
       }
       # Uploads only: audio.cpp's JSON form of this route transcribes a server-local path, and llama-swap
       # doesn't filter form bodies. A multipart request is transcribed from its uploaded bytes.

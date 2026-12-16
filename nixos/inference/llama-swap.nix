@@ -17,7 +17,7 @@ let
   # Maya parks conversations it switches away from here (their state and token ids), so switching
   # back doesn't re-read the prompt. Emptied at every engine start (no MAYA_GLM_SLOT_KEEP).
   slotDir = "/models/maya/slot-cache";
-  engines = pkgs.callPackage ./engines.nix { inherit slotDir; };
+  engines = pkgs.callPackage ./engines { inherit slotDir; };
 
   # Request/response bodies must never be kept: llama-swap otherwise holds
   # captures in memory and serves them over its API/UI. The config lives outside
@@ -33,6 +33,13 @@ in
 {
   # caddy.nix lists the engines' models for pi's llama.cpp provider
   _module.args.inferenceEngines = engines;
+
+  # Merge these model entries into the hand-managed /llama-swap/config.yaml after downloading
+  # their GGUFs. With group routing, put both IDs in a group with swap/exclusive false and
+  # persistent true so they can coexist without swapping out Maya (or being evicted by it).
+  environment.etc."llama-swap/local-models.json".text = builtins.toJSON {
+    models = engines.llamaSwapModels;
+  };
 
   users = {
     # Owns /engines and /models, so engines are built and models downloaded
