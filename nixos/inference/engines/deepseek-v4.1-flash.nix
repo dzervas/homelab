@@ -8,7 +8,11 @@
 in {
   file = "deepseek-v4.1-flash-maya-xs.json";
   template = "enable_thinking";
-  thinkingLevels = [ "low" "high" "max" ];
+  thinkingLevels = [
+    "low"
+    "high"
+    "max"
+  ];
   aliases = [ "deepseek-v4.1-flash-ablate" ];
   props.supports_mid_conversation_system_messages = true;
 
@@ -62,6 +66,8 @@ in {
       MAYA_DS4_EXPERT_MMQ_MIN = "1";
 
       MAYA_DS4_KEEP_THINKING = "1";
+
+      DS4_PROMPT_FAST = "1";
 
       DS4_ROUND_LOG = "/tmp/ds4-rounds.log";
       # The prompt GEMMs' measured hipBLASLt kernels. The default store is the pack's lt-picks.txt, read-only here,

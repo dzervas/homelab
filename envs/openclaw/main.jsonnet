@@ -20,7 +20,7 @@ local image = 'ghcr.io/openclaw/openclaw:latest-browser';
 local labels = { 'app.kubernetes.io/name': 'openclaw' };
 local nsKey = 'k8s:io.kubernetes.pod.namespace';
 
-// Bootstrap once; shared MCP entries are refreshed on startup, other UI/agent edits survive
+// Bootstrap once; managed settings are refreshed on startup without replacing other UI/agent edits
 // Existing PVCs must set gateway.auth to { mode: 'token' } before this rollout
 local config = {
   gateway: {
@@ -45,8 +45,15 @@ local config = {
         api: 'openai-completions',
         models: [],
       },
+      // TypeSafe appends /systemone and forwards the model ID to llama-swap unchanged
+      typesafe: {
+        baseUrl: 'https://llm0.dzerv.art/v1',
+        apiKey: '${LLM0_API_KEY}',
+        models: [],
+      },
     },
   },
+  agents: { defaults: { decisionModel: 'typesafe/clef-flash' } },
   mcp: {
     servers: {
       [name]: mcp.config[name] { transport: 'streamable-http', enabled: true }
@@ -101,7 +108,13 @@ local config = {
     extraArgs: ['--disable-blink-features=AutomationControlled'],
   },
 
-  plugins: { entries: { 'device-pair': { config: { publicUrl: 'wss://' + domain } } } },
+  plugins: {
+    entries: {
+      'device-pair': { config: { publicUrl: 'wss://' + domain } },
+      // Install official npm:@openclaw/typesafe matching the Gateway release on the PVC before enabling
+      typesafe: { enabled: true },
+    },
+  },
 };
 
 local start = |||
@@ -110,7 +123,7 @@ local start = |||
   if [ ! -f "$OPENCLAW_CONFIG_PATH" ]; then
     install -m 600 /etc/openclaw-bootstrap/openclaw.json "$OPENCLAW_CONFIG_PATH"
   fi
-  # Refresh managed MCP servers and model providers on retained volumes without replacing user settings
+  # Refresh managed settings on retained volumes without replacing unrelated user settings
   node --input-type=commonjs <<'NODE'
   const fs = require('node:fs');
   const path = process.env.OPENCLAW_CONFIG_PATH;
@@ -118,6 +131,14 @@ local start = |||
   const managed = JSON.parse(fs.readFileSync('/etc/openclaw-bootstrap/openclaw.json', 'utf8'));
   config.mcp = { ...config.mcp, servers: { ...config.mcp?.servers, ...managed.mcp.servers } };
   config.models = { ...config.models, providers: { ...config.models?.providers, ...managed.models.providers } };
+  // Local decisions: keep other agent settings and installed plugins, including Signal
+  config.agents ??= {};
+  config.agents.defaults ??= {};
+  config.agents.defaults.decisionModel = managed.agents.defaults.decisionModel;
+  config.plugins ??= {};
+  config.plugins.entries ??= {};
+  config.plugins.entries.typesafe = { ...config.plugins.entries.typesafe, ...managed.plugins.entries.typesafe };
+  if (config.plugins.allow?.length && !config.plugins.allow.includes('typesafe')) config.plugins.allow.push('typesafe');
   // Speech: the managed transcription model list and llm0 speech provider win, other settings are kept
   config.tools = { ...config.tools, media: { ...managed.tools.media, ...config.tools?.media, models: managed.tools.media.models } };
   config.tts = { ...managed.tts, ...config.tts, providers: { ...config.tts?.providers, ...managed.tts.providers } };

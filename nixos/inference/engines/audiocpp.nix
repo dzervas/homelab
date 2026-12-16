@@ -8,6 +8,8 @@
     backend = "hip";
     device = 0;
     ui = false;
+    # Revisit LFM3-Audio-2B as a joint ASR/TTS replacement. First handle OpenClaw's Ogg Opus
+    # uploads (llama.cpp v1.0.0 only decodes WAV, MP3 and FLAC here) and compare real voice notes.
     models = [
       (import ./parakeet.nix)
       (import ./kokoro.nix { inherit lib; })
