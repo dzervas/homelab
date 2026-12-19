@@ -1,7 +1,6 @@
 # hipfire's serve with this box's model folder. Its state (serve.pid, kernel cache, verified-file
-# records) goes to $HOME/.hipfire, the sandbox's writable cache dir. Session state stays in RAM:
-# the session cache's disk tier is off by default and parked multi-slot sessions spill to
-# $TMPDIR/hipfire-swap-<pid> (tmpfs, llama-swap.nix).
+# records) goes to $HOME/.hipfire, the sandbox's writable cache dir. The disk session
+# cache is opt-in per model; otherwise parked multi-slot sessions spill to tmpfs.
 { hipfire, writeShellScriptBin, ... }:
 writeShellScriptBin "hipfire-serve" ''
   export HIPFIRE_MODELS_DIR=/models/hipfire

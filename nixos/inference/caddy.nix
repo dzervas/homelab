@@ -1,4 +1,4 @@
-{ inferenceEngines, lib, pkgs, ... }: let
+{ inferenceCatalog, lib, pkgs, ... }: let
   # One key per client, so a single one can be revoked. Each reads LLM0_KEY_<NAME> from
   # environmentFile (a 32-byte hex key: openssl rand -hex 32); changing it needs a caddy restart,
   # since {env.*} is read from the process environment
@@ -13,12 +13,12 @@
   llamaProps = lib.listToAttrs (map (model: {
     name = "${model.id}.json";
     value = pkgs.writeText "${model.id}.json" (builtins.toJSON model.props);
-  }) inferenceEngines.catalog);
+  }) inferenceCatalog);
 
   # pi's llama.cpp provider (/login llama.cpp with https://llm0.dzerv.art) discovers models from a
   # llama.cpp router's GET /models and GET /props?model=, then infers through /v1/chat/completions.
-  # llama-swap's own /models lacks what pi needs to list a model that isn't running, and its /props
-  # would start the model it names, so both are answered from here.
+  # llama-swap reports cold models as unloaded and proxies /props to the engine. Adapt those two
+  # discovery routes from the registry without loading models; /v1/models stays native.
   llamaRouter = pkgs.linkFarm "llm0-llama-router" (llamaProps // {
     "models.json" = pkgs.writeText "models.json" (
       builtins.toJSON {
@@ -35,7 +35,7 @@
             input_modalities = model.inputs;
             output_modalities = model.outputs;
           };
-        }) inferenceEngines.catalog;
+        }) (builtins.filter (model: model.listed) inferenceCatalog);
       }
     );
     # Router props for a /props with no model: pi uses models_autoload only; model-specific props
@@ -70,7 +70,7 @@ in {
       }
 
       # Only the inference routes llama-swap runs its per-model body filters on (setParams in
-      # /llama-swap/config.yaml forces the engines' retention flags off). Everything else - llama-swap's
+      # the generated config forces the engines' retention flags off). Everything else - llama-swap's
       # UI, /logs (engine output), /api/*, /upstream/* (skips the filters) - stays local, apart from the
       # llama.cpp router stand-in (llamaRouter above).
       @models {

@@ -5,10 +5,14 @@
   ablateDir = "/models/maya/refusal-directions";
   qwen4Dir = "/models/maya/Qwen4-35B";
 in {
+  id = "qwen4-35b-a3b";
+  name = "Qwen4 35B · GSQ-RCO IQ3 XXS";
+  aliases = [ "qwen4-35b" "qwen4" "small" ];
+  paramsByID.qwen4-35b-a3b-ablate.ablate = true;
+  context = 1048576;
   file = "qwen4-35b-a3b-gsq-rco-iq3-xxs.json";
   template = "enable_thinking";
   thinkingLevels = [ "low" "high" "xhigh" ];
-  aliases = [ "qwen4-35b-a3b-ablate" ];
 
   config = rec {
     exe = "${maya}/libexec/maya/maya-qwen4moe";
@@ -17,8 +21,6 @@ in {
       "--serve"
       "--model"
       "${qwen4Dir}/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
-      "--max-context"
-      "1048576" # the model's native context limit
       "--kv"
       "q8"
       "--backend"
@@ -40,7 +42,6 @@ in {
     ];
     cwd = mayaShare;
     tokenizer = "${qwen4Dir}/maya-qwen4moe/tokenizer";
-    model_name = "qwen4-35b-a3b";
     backend = "hip";
     gpu = [ 0 ];
     # Qwen/Qwen4-35B-A3B's card, thinking mode

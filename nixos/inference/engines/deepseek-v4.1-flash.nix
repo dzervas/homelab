@@ -6,6 +6,15 @@
   ds4Dir = "/models/maya/DeepSeek-V4.1-Flash-1214";
   ds4Pack = "${ds4Dir}/Maya-XS/maya-ds4";
 in {
+  id = "deepseek-v4.1-flash";
+  name = "DeepSeek-V4.1-Flash · Maya-XS";
+  aliases = [
+    "deepseek-v4-1-flash"
+    "ds4"
+    "big"
+  ];
+  paramsByID."deepseek-v4.1-flash-ablate".ablate = true;
+  context = 1048576; # ~1.1 KB of caches per position
   file = "deepseek-v4.1-flash-maya-xs.json";
   template = "enable_thinking";
   thinkingLevels = [
@@ -13,7 +22,6 @@ in {
     "high"
     "max"
   ];
-  aliases = [ "deepseek-v4.1-flash-ablate" ];
   props.supports_mid_conversation_system_messages = true;
 
   config = rec {
@@ -23,8 +31,6 @@ in {
     args = [
       "--pack"
       ds4Pack
-      "--max-context"
-      "1048576" # the model's own reach; ~1.1 KB of caches a position
       "--tp"
       "1"
       "--threads"
@@ -45,7 +51,6 @@ in {
 
     cwd = mayaShare;
     tokenizer = "${ds4Pack}/tokenizer";
-    model_name = "deepseek-v4.1-flash";
     backend = "hip";
     gpu = [ 0 ];
     # deepseek-ai's card; the encoder's default effort
@@ -56,6 +61,8 @@ in {
     reasoning_effort = "high";
 
     env = {
+      MAYA_DS4_UMA_HEADROOM_GIB = "4"; # Override Maya's 10% host-RAM margin for shared GPU memory.
+
       MAYA_DS4_SLOT_CAP = "32";
       MAYA_DS4_SLOT_GB = "512";
       MAYA_DS4_SLOT_DIR = "${slotDir}/ds4-1214"; # Keep the old checkpoint's slots intact for rollback.

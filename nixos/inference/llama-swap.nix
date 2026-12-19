@@ -1,6 +1,6 @@
 # llama-swap and every engine it spawns (child processes share the unit's sandbox)
-# run in a chroot holding only /nix/store, the read-only /models, /engines and
-# /llama-swap, and a writable cache dir. Loopback-only networking and only the
+# run in a chroot holding only /nix/store, the read-only /models and /engines,
+# and a writable cache dir. Loopback-only networking and only the
 # GPU devices are reachable.
 {
   config,
@@ -9,20 +9,18 @@
   ...
 }:
 let
-  # A directory, not a single file: file bind mounts pin the inode, so saves that
-  # replace the file (vim, sed -i) would never reach the sandbox
-  configDir = "/llama-swap";
-  configFile = "${configDir}/config.yaml";
   cacheDir = "/var/cache/llama-swap";
   # Maya parks conversations it switches away from here (their state and token ids), so switching
   # back doesn't re-read the prompt. Emptied at every engine start (no MAYA_GLM_SLOT_KEEP).
   slotDir = "/models/maya/slot-cache";
   engines = pkgs.callPackage ./engines { inherit slotDir; };
 
-  # Request/response bodies must never be kept: llama-swap otherwise holds
-  # captures in memory and serves them over its API/UI. The config lives outside
-  # nix, so refuse to start or reload without the explicit opt-out.
-  checkConfig = "${lib.getExe pkgs.yq-go} --exit-status '.captureBuffer == 0' ${configFile}";
+  # JSON is accepted by llama-swap's YAML loader. The immutable path is in ExecStart so
+  # a NixOS switch restarts the service onto the new config; no writable copy to sync.
+  configFile = pkgs.writeText "llama-swap.yaml" (builtins.toJSON (import ./llama-swap-config.nix {
+    inherit lib;
+    models = engines.llamaSwapModels;
+  }));
 
   builderDir = {
     user = "builder";
@@ -32,14 +30,8 @@ let
 in
 {
   # caddy.nix lists the engines' models for pi's llama.cpp provider
-  _module.args.inferenceEngines = engines;
-
-  # Merge these model entries into the hand-managed /llama-swap/config.yaml after downloading
-  # their GGUFs. With group routing, put both IDs in a group with swap/exclusive false and
-  # persistent true so they can coexist without swapping out Maya (or being evicted by it).
-  environment.etc."llama-swap/local-models.json".text = builtins.toJSON {
-    models = engines.llamaSwapModels;
-  };
+  _module.args.inferenceCatalog = engines.catalog;
+  environment.etc."llama-swap/config.yaml".source = configFile;
 
   users = {
     # Owns /engines and /models, so engines are built and models downloaded
@@ -100,18 +92,6 @@ in
         mode = "0700";
       };
 
-      ${configDir}.d = {
-        user = "root";
-        group = "root";
-        mode = "0755";
-      };
-      # Only created when missing, the file is managed by hand afterwards
-      ${configFile}.f = {
-        user = "root";
-        group = "root";
-        mode = "0644";
-        argument = "captureBuffer: 0";
-      };
     };
 
     services.llama-swap = {
@@ -141,13 +121,7 @@ in
       confinement.enable = true;
 
       serviceConfig = {
-        ExecStartPre = checkConfig;
         ExecStart = "${lib.getExe pkgs.llama-swap} --listen=127.0.0.1:8080 --config=${configFile}";
-        # Triggered by llama-swap-reload.path on every config change
-        ExecReload = [
-          checkConfig
-          "${pkgs.coreutils}/bin/kill -HUP $MAINPID"
-        ];
         Restart = "on-failure";
         RestartSec = 3;
 
@@ -168,7 +142,6 @@ in
           "/usr/bin/env" # Shebangs of engine scripts
           # `localhost` (llama-swap's default proxy, engines' own) - without it Go falls back to DNS on [::1]:53
           "/etc/hosts"
-          configDir
           "/models"
           "/engines"
           "${engines}:/opt/engines"
@@ -213,20 +186,6 @@ in
         ];
         SystemCallErrorNumber = "EPERM";
         # No MemoryDenyWriteExecute: vLLM/Triton/ROCm JIT-compile kernels
-      };
-    };
-
-    # Hot reload through ExecReload, so the captureBuffer check guards reloads too
-    # (llama-swap's own --watch-config would bypass it)
-    paths.llama-swap-reload = {
-      wantedBy = [ "multi-user.target" ];
-      pathConfig.PathChanged = configFile;
-    };
-    services.llama-swap-reload = {
-      description = "Reload llama-swap after a config change";
-      serviceConfig = {
-        Type = "oneshot";
-        ExecStart = "${config.systemd.package}/bin/systemctl reload llama-swap.service";
       };
     };
   };

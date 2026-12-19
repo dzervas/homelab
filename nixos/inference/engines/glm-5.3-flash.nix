@@ -5,6 +5,10 @@
   mayaShare = "${maya}/share/maya";
   mayaVision = "${maya.vision}/bin/maya-vision";
 in {
+  id = "glm-5.3-flash";
+  name = "GLM-5.3-Flash · Maya-M";
+  aliases = [ "glm-5-3-flash" "glm" ];
+  context = 1048576; # ~12.5 KB of pinned RAM per token with --kv-streaming on
   file = "glm-5.3-flash-maya-m.json";
   template = "reasoning_effort";
   thinkingLevels = [ "low" "high" "max" ];
@@ -14,8 +18,6 @@ in {
     args = [
       "--glm-pack"
       "/models/maya/GLM-5.3-Flash/Maya-M/pack"
-      "--max-context"
-      "1048576" # GLM-5.3's own reach. ~12.5 KB of pinned RAM per token with --kv-streaming on: ~13 GB
       "--expert-cache"
       "auto"
       "--prefill"
@@ -27,7 +29,6 @@ in {
     ];
     cwd = mayaShare;
     tokenizer = "/models/maya/GLM-5.3-Flash/Maya-M/pack/tokenizer";
-    model_name = "glm-5.3-flash";
     backend = "hip";
     gpu = [ 0 ];
     # GLM's generation_config, Maya's default effort
