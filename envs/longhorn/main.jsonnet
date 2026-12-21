@@ -33,7 +33,7 @@ local helm = tk.helm.new(std.thisFile);
         // Keep the counter ON for v1 volumes so auto-salvage can pick the best replica.
         disableRevisionCounter: '{"v1":"false"}',
       },
-      // The longhorn bucket must exist under rclone's s3: remote before the first backup
+      // The longhorn bucket must exist under rclone's hetzner-longhorn-crypt: remote before the first backup
       defaultBackupStore: {
         backupTarget: 's3://longhorn@us-east-1/',
         backupTargetCredentialSecret: 'rclone-s3',
