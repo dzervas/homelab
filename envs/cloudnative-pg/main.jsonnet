@@ -40,13 +40,12 @@ local namespace = 'cnpg-system';
       name: 'cnpg',
       rules: [{
         alert: 'CNPGReplicationBroken',
-        // Physical slot on the primary is inactive (replica not streaming) and/or retains > 1 GiB of WAL
+        // An inactive physical slot can have no WAL-distance sample; match either condition independently
         expr: |||
           max by (namespace, job, pod, slot_name) (
-            (cnpg_pg_replication_slots_active == bool 0)
-            + (cnpg_pg_replication_slots_pg_wal_lsn_diff > bool 1073741824)
-          ) and on (namespace, pod) (cnpg_pg_replication_in_recovery == 0)
-          > 0
+            (cnpg_pg_replication_slots_active{slot_type="physical"} == 0)
+            or (cnpg_pg_replication_slots_pg_wal_lsn_diff{slot_type="physical"} > 1073741824)
+          ) and on (namespace, job, pod) (cnpg_pg_replication_in_recovery == 0)
         |||,
         'for': '15m',
         // The primary still serves; KubePersistentVolumeFillingUp goes critical if its WAL fills the volume

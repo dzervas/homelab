@@ -19,7 +19,8 @@ local namespace = common.namespace;
 local enterprise = common.enterprise;
 // Shared by envs/ntfy (user alertmanager, publish-only on the alerts topic)
 local ntfyAuth = 'ntfy-alertmanager-auth';
-local versions = std.parseYaml(importstr '../../charts/victoria-metrics-k8s-stack/values.yaml').global.versions;
+local chartDefaults = std.parseYaml(importstr '../../charts/victoria-metrics-k8s-stack/values.yaml');
+local versions = chartDefaults.global.versions;
 // Push endpoint for machines outside the cluster (llm0: nixos/inference/telemetry.nix)
 local telemetryHost = 'telemetry.dzerv.art';
 
@@ -64,7 +65,9 @@ local nodeScrape(name, port, job) =
           },
           retentionPeriod: '1y',  // 8W is more than 50Gi
           storage: { storageClassName: 'longhorn-throwaway', resources: { requests: { storage: '50Gi' } } },
-          nodeSelector: { provider: 'oracle' },
+          // TODO: Move back to oracle
+          // Keep the pod with its only Longhorn replica; cross-provider I/O stalled the Oracle nodes
+          nodeSelector: { 'kubernetes.io/hostname': 'gr0' },
         },
         ingress: ingress.hostList('metrics.vpn.dzerv.art'),
       },
@@ -207,6 +210,22 @@ local nodeScrape(name, port, job) =
             'AlertmanagerConfigInconsistent',
             'AlertmanagerMembersInconsistent',
           ]
+        },
+      },
+
+      // Every host-network pod repeats the short-lived Cilium host links; keep normal pod interfaces
+      // The per-endpoint chart override replaces, rather than appends to, the default relabel list
+      kubelet: {
+        vmScrapes: {
+          cadvisor: {
+            spec: {
+              metricRelabelConfigs: chartDefaults.kubelet.vmScrape.spec.metricRelabelConfigs + [{
+                action: 'drop',
+                sourceLabels: ['__name__', 'interface'],
+                regex: 'container_network_.*;lxc[0-9a-f]{12}',
+              }],
+            },
+          },
         },
       },
 

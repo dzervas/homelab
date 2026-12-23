@@ -26,8 +26,9 @@ local anomaly(name, reader, queries) = {
       models: {
         daily: {
           class: 'quantile_online',
-          queries: 'all',
-          schedulers: 'all',
+          // The operator parses these as lists before handing the config to vmanomaly
+          queries: std.objectFields(queries),
+          schedulers: ['periodic'],
           seasonal_interval: '1d',
           min_subseason: '1h',
           quantiles: [0.25, 0.5, 0.75],

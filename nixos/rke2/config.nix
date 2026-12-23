@@ -9,8 +9,7 @@
   pkgs,
   role,
   ...
-}:
-let
+}: let
   # Denotes the "master" node, where the initial clusterInit happens
   is-master = hostIndex == "100";
   node-ip = "${node-vpn-prefix}.${hostIndex}";
@@ -36,8 +35,7 @@ let
     "rke2-traefik"
     "rke2-traefik-crd"
   ];
-in
-{
+in {
   environment.etc."rancher/rke2/config.yaml".text = builtins.toJSON (
     {
       node-name = config.networking.hostName;
@@ -82,8 +80,7 @@ in
           ];
 
           enable-servicelb = false;
-          # TODO: Check if rke2-ingress-nginx is better
-          disable = [ "rke2-ingress-nginx" ];
+          ingress-controller = "none"; # Traefik is managed by envs/traefik
 
           tls-san = [
             "127.0.0.1"
@@ -101,7 +98,7 @@ in
           # protect-kernel-defaults = true;
         }
       else
-        { }
+        {}
     )
   );
 
@@ -110,54 +107,50 @@ in
       config.environment.etc."rancher/rke2/config.yaml".source
     ];
 
-    tmpfiles = {
+    tmpfiles.settings = {
       # Extra manifests to configure rke2 plugins
-      settings."10-rke2-config" =
-        if is-master then
-          (
-            let
-              rke2-coredns-config = pkgs.writeTextFile {
-                name = "rke2-coredns-config";
-                text = builtins.readFile ./rke2-coredns-config.yaml;
-              };
-            in
-            {
-              "/var/lib/rancher/rke2/server/manifests/rke2-coredns-config.yaml".C.argument =
-                toString rke2-coredns-config;
-            }
-          )
-        else
-          { };
+      "10-rke2-config" = if is-master then
+        (
+          let
+            rke2-coredns-config = pkgs.writeTextFile {
+              name = "rke2-coredns-config";
+              text = builtins.readFile ./rke2-coredns-config.yaml;
+            };
+          in {
+            "/var/lib/rancher/rke2/server/manifests/rke2-coredns-config.yaml".C.argument =
+              toString rke2-coredns-config;
+          }
+        )
+      else
+        {};
 
       # Mixed-arch servers write differently gzipped chartContent for the bundled charts
       # (per-arch rke2-runtime builds), so their deploy controllers keep overwriting each
       # other's HelmCharts and helm-install jobs rerun forever. Only the master applies them.
-      settings."10-rke2-skip-bundled-charts" =
-        if role == "server" && !is-master then
-          lib.genAttrs' bundledCharts (
-            chart: lib.nameValuePair "/var/lib/rancher/rke2/server/manifests/${chart}.yaml.skip" { f = { }; }
-          )
-        else
-          { };
+      "10-rke2-skip-bundled-charts" = if role == "server" && !is-master then
+        lib.genAttrs' bundledCharts (
+          chart: lib.nameValuePair "/var/lib/rancher/rke2/server/manifests/${chart}.yaml.skip" { f = {}; }
+        )
+      else
+        {};
 
       # Graceful shutdown
-      settings."10-rke2-kubelet-config" =
-        let
-          rke2-kubelet-config = pkgs.writeTextFile {
-            name = "rke2-kubelet-config";
-            text = ''
+      "10-rke2-kubelet-config" = let
+        rke2-kubelet-config = pkgs.writeTextFile {
+          name = "rke2-kubelet-config";
+          text = ''
               apiVersion: kubelet.config.k8s.io/v1beta1
               kind: KubeletConfiguration
               shutdownGracePeriod: 15m
               shutdownGracePeriodCriticalPods: 5m
             '';
-          };
-        in
-        {
-          "/var/lib/rancher/rke2/agent/etc/kubelet.conf.d/10-rke2-kubelet-config.yaml".C.argument =
-            toString rke2-kubelet-config;
         };
+      in {
+        "/var/lib/rancher/rke2/agent/etc/kubelet.conf.d/10-rke2-kubelet-config.yaml".C.argument =
+          toString rke2-kubelet-config;
+      };
     };
+
   };
 
   # Allow enough time for graceful shutdown
