@@ -9,6 +9,8 @@
 # - Still to check: `journalctl -k` for virtio/hung-task errors, `iostat -x 1`
 #   during a stall, and what else writes to etcd's disk. Likely fix: give etcd
 #   its own disk, or move I/O-heavy workloads off gr0.
+# 2026-12-25: WAL sync stalls preceded API loss; Longhorn ownership churn then
+# kept etcd in a snapshot loop. See envs/longhorn/INCIDENT-2026-12-25-gr0-etcd-storage-stall.md.
 { modulesPath, ... }: {
   imports = [ (modulesPath + "/profiles/qemu-guest.nix") ];
 

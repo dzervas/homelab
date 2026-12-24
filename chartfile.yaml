@@ -44,6 +44,8 @@ repositories:
     url: https://itzg.github.io/minecraft-server-charts/
   - name: open-telemetry
     url: https://open-telemetry.github.io/opentelemetry-helm-charts
+  - name: open-webui
+    url: https://open-webui.github.io/helm-charts
 requires:
   - chart: prometheus/prometheus-operator-crds
     version: 33.0.2
@@ -85,4 +87,6 @@ requires:
     version: 5.4.0
   - chart: open-telemetry/opentelemetry-collector
     version: 0.183.2
+  - chart: open-webui/open-webui
+    version: 19.3.0
 version: 1

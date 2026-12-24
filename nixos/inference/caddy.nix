@@ -6,48 +6,55 @@
     "dzervas"
     "pol"
     "openclaw"
+    "hass"
+    "openwebui"
   ];
   apiKeys = map (client: "{env.API_KEY_${lib.toUpper client}}") apiKeyClients;
 
   # Pi asks /props?model=<id>; in particular, Maya's thinking levels differ by model.
-  llamaProps = lib.listToAttrs (map (model: {
-    name = "${model.id}.json";
-    value = pkgs.writeText "${model.id}.json" (builtins.toJSON model.props);
-  }) inferenceCatalog);
+  llamaProps = lib.listToAttrs (
+    map (model: {
+      name = "${model.id}.json";
+      value = pkgs.writeText "${model.id}.json" (builtins.toJSON model.props);
+    }) inferenceCatalog
+  );
 
   # pi's llama.cpp provider (/login llama.cpp with https://llm0.dzerv.art) discovers models from a
   # llama.cpp router's GET /models and GET /props?model=, then infers through /v1/chat/completions.
   # llama-swap reports cold models as unloaded and proxies /props to the engine. Adapt those two
   # discovery routes from the registry without loading models; /v1/models stays native.
-  llamaRouter = pkgs.linkFarm "llm0-llama-router" (llamaProps // {
-    "models.json" = pkgs.writeText "models.json" (
-      builtins.toJSON {
-        object = "list";
-        data = map (model: {
-          inherit (model) id;
-          object = "model";
-          owned_by = "llama-swap";
-          # pi only lists loaded (or sleeping) models and only reads a loaded one's /props. llama-swap
-          # starts any of them on its first request anyway.
-          status.value = "loaded";
-          meta.n_ctx = model.context;
-          architecture = {
-            input_modalities = model.inputs;
-            output_modalities = model.outputs;
-          };
-        }) (builtins.filter (model: model.listed) inferenceCatalog);
-      }
-    );
-    # Router props for a /props with no model: pi uses models_autoload only; model-specific props
-    # come from llamaProps above.
-    "props.json" = pkgs.writeText "props.json" (
-      builtins.toJSON {
-        models_autoload = false;
-        chat_template = "reasoning_effort";
-        chat_template_caps.supports_reasoning_effort = true;
-      }
-    );
-  });
+  llamaRouter = pkgs.linkFarm "llm0-llama-router" (
+    llamaProps
+    // {
+      "models.json" = pkgs.writeText "models.json" (
+        builtins.toJSON {
+          object = "list";
+          data = map (model: {
+            inherit (model) id;
+            object = "model";
+            owned_by = "llama-swap";
+            # pi only lists loaded (or sleeping) models and only reads a loaded one's /props. llama-swap
+            # starts any of them on its first request anyway.
+            status.value = "loaded";
+            meta.n_ctx = model.context;
+            architecture = {
+              input_modalities = model.inputs;
+              output_modalities = model.outputs;
+            };
+          }) (builtins.filter (model: model.listed) inferenceCatalog);
+        }
+      );
+      # Router props for a /props with no model: pi uses models_autoload only; model-specific props
+      # come from llamaProps above.
+      "props.json" = pkgs.writeText "props.json" (
+        builtins.toJSON {
+          models_autoload = false;
+          chat_template = "reasoning_effort";
+          chat_template_caps.supports_reasoning_effort = true;
+        }
+      );
+    }
+  );
 in {
   services.caddy = {
     enable = true;

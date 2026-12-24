@@ -42,13 +42,14 @@ in
       home = "/engines";
       shell = pkgs.bashInteractive;
       packages = with pkgs.maya; [
-        glm-pack
         qwen-pack
         ds4-pack
         ds4-vision
         ik2-pack
         pkgs.hipfire # `hipfire pull` into /models/hipfire
         pkgs.audiocpp # `audiocpp_model_manager install` into /models/audiocpp
+        pkgs.gufo # `env GUFO_MODELS_DIR=/models/gufo gufo model install <id>`
+        pkgs.loom # `loom-fetch` into /models/loom for standalone A/B tests
       ];
     };
     groups.builder = { };
@@ -86,6 +87,8 @@ in
       "/models/maya".d = builderDir;
       "/models/hipfire".d = builderDir;
       "/models/audiocpp".d = builderDir;
+      "/models/gufo".d = builderDir;
+      "/models/loom".d = builderDir;
       ${slotDir}.d = {
         user = "llama-swap";
         group = "llama-swap";
@@ -133,6 +136,7 @@ in
         # captureBuffer: 0 keeps off)
         StateDirectory = "llama-swap";
         UMask = "0077";
+        LimitMEMLOCK = "infinity"; # Gufo's GPU buffers on unified memory.
 
         BindReadOnlyPaths = [
           # The whole store, not just the closure: engines built by `builder` link
