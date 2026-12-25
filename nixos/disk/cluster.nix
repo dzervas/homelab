@@ -1,6 +1,5 @@
 # RKE2 node storage (containerd + Longhorn) on a thin pool, shared by the server and agent roles
-{ lib, ... }:
-{
+{ lib, ... }: {
   disko.devices.lvm_vg.mainpool.lvs = {
     # Due to the thin provisioned root & nix, this lv can be oversized but disko doesn't do that
     # This could be VDO to add compression and dedup but it comes with a performance penalty

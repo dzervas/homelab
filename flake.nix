@@ -38,6 +38,13 @@
         role = "server";
         system = "aarch64-linux";
       };
+      eu0 = {
+        hostIndex = "202";
+        hostIP = "62.83.198.5";
+        publicKey = "4msoLjt5hyylcGZ38yPkmzavWA/vjy5RG8LaTbsl/Hg=";
+        provider = "netcup";
+        role = "server";
+      };
     };
 
     # Not part of the cluster: no RKE2 and no wg0 mesh
