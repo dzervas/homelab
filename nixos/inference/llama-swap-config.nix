@@ -8,7 +8,7 @@
         "deepseek-v4.1-flash"
         # Don't run both Gufo candidates, or a Gufo candidate and a big Maya
         # model, at the same time until their memory usage is measured here.
-        # "deepseek-v4.1-flash-gufo"
+        "deepseek-v4.1-flash-gufo"
         "qwen4-35b-a3b-gufo"
       ];
     };

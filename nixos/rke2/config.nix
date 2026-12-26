@@ -11,7 +11,7 @@
   ...
 }: let
   # Denotes the "master" node, where the initial clusterInit happens
-  is-master = hostIndex == "100";
+  is-master = hostIndex == "202";
   node-ip = "${node-vpn-prefix}.${hostIndex}";
   # Contents of /charts in the rke2-runtime image
   bundledCharts = [

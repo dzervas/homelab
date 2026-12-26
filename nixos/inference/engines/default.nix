@@ -9,7 +9,7 @@
   writeTextDir,
 }: let
   mayaModels = [
-    # (callPackage ./deepseek-v4.1-flash.nix { inherit slotDir; })
+    (callPackage ./deepseek-v4.1-flash.nix { inherit slotDir; })
     (callPackage ./qwen4-35b-a3b.nix { inherit slotDir; })
   ];
   llamaModels = [

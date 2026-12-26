@@ -46,7 +46,7 @@ in [
   # Keep the existing Maya IDs intact until we can test these on llm0. Gufo uses
   # different GGUFs, not the current Maya packs.
   (mkModel {
-    id = "deepseek-v4.1-flash";
+    id = "deepseek-v4.1-flash-gufo";
     name = "DeepSeek-V4.1-Flash · Gufo UD-Q2_K_XL";
     model = "deepseek41-q2";
     thinkingLevels = [

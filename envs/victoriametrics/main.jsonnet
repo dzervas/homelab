@@ -67,7 +67,7 @@ local nodeScrape(name, port, job) =
           storage: { storageClassName: 'longhorn-throwaway', resources: { requests: { storage: '50Gi' } } },
           // TODO: Move back to oracle
           // Keep the pod with its only Longhorn replica; cross-provider I/O stalled the Oracle nodes
-          nodeSelector: { 'kubernetes.io/hostname': 'gr0' },
+          nodeSelector: { 'kubernetes.io/hostname': 'eu0' },
         },
         ingress: ingress.hostList('metrics.vpn.dzerv.art'),
       },
