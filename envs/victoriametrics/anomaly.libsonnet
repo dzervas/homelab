@@ -13,6 +13,12 @@ local anomaly(name, reader, queries) = {
   kind: 'VMAnomaly',
   metadata: { name: name, namespace: common.namespace },
   spec: common.enterprise(version) {
+    startupProbe: {
+      httpGet: { path: '/health', port: 'monitoring-http' },
+      periodSeconds: 10,
+      timeoutSeconds: 5,
+      failureThreshold: 60,
+    },
     reader: { samplingPeriod: '5m' } + reader,
     writer: {
       datasourceURL: common.vmsingleUrl,
