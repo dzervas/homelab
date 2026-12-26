@@ -7,6 +7,7 @@
     machines ? {},
     nodes ? {},
     role ? "agent",
+    rke2 ? builtins.elem role [ "server" "agent" ],
     system ? "x86_64-linux",
     ...
   }: nixpkgs.lib.nixosSystem {
@@ -32,7 +33,7 @@
       { nixpkgs.overlays = [ (import ./overlays) ]; }
       disko.nixosModules.disko
     ]
-    ++ nixpkgs.lib.optional (builtins.elem role [ "server" "agent" ]) ./rke2
+    ++ nixpkgs.lib.optional rke2 ./rke2
     ++ nixpkgs.lib.optional (role == "llm") ./inference
     ++ [
       ./system

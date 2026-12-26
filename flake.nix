@@ -1,14 +1,6 @@
 {
   outputs = { self, nixpkgs, deploy-rs, disko, ... }: let
     machines = {
-      gr0 = {
-        hostIndex = "100";
-        hostIP = "83.212.173.226";
-        publicKey = "IL/4BsJxWB+D+k9tAyz3VaQD4F1J6+C1/FXByrUr9Ak=";
-        provider = "gr";
-        role = "server";
-      };
-      # gr1 =  { hostIndex = "101"; hostIP = "83.212.175.41" ; publicKey = "Owhi+vyqYtFrSs9bOj8qnEsEvOiXD1zME41rLUQ2KV8="; provider = "gr"; };
       srv0 = {
         hostIndex = "150";
         hostIP = "10.13.37.120";
@@ -49,6 +41,8 @@
 
     # Not part of the cluster: no RKE2 and no wg0 mesh
     standalone = {
+      gr0 = { role = "server"; rke2 = false; };
+      gr1 = { role = "agent"; rke2 = false; };
       llm0.role = "llm";
     };
 

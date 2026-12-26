@@ -117,7 +117,7 @@ in {
               text = builtins.readFile ./rke2-coredns-config.yaml;
             };
           in {
-            "/var/lib/rancher/rke2/server/manifests/rke2-coredns-config.yaml".C.argument =
+            "/var/lib/rancher/rke2/server/manifests/rke2-coredns-config.yaml"."L+".argument =
               toString rke2-coredns-config;
           }
         )
@@ -127,9 +127,11 @@ in {
       # Mixed-arch servers write differently gzipped chartContent for the bundled charts
       # (per-arch rke2-runtime builds), so their deploy controllers keep overwriting each
       # other's HelmCharts and helm-install jobs rerun forever. Only the master applies them.
-      "10-rke2-skip-bundled-charts" = if role == "server" && !is-master then
+      "10-rke2-skip-bundled-charts" = if role == "server" then
         lib.genAttrs' bundledCharts (
-          chart: lib.nameValuePair "/var/lib/rancher/rke2/server/manifests/${chart}.yaml.skip" { f = {}; }
+          chart: lib.nameValuePair "/var/lib/rancher/rke2/server/manifests/${chart}.yaml.skip" (
+            if is-master then { r = {}; } else { f = {}; }
+          )
         )
       else
         {};
