@@ -136,6 +136,7 @@ in
         # captureBuffer: 0 keeps off)
         StateDirectory = "llama-swap";
         UMask = "0077";
+        MemoryMax = "185G"; # Last-resort cap for accounted memory, not a GPU or host-RAM reserve.
         LimitMEMLOCK = "infinity"; # Gufo's GPU buffers on unified memory.
 
         BindReadOnlyPaths = [

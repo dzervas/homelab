@@ -1,13 +1,13 @@
-# DeepSeek-V4.1-Flash-1214 Maya-XS (IQ1_S) on one HIP GPU. Shards 4 and 5 hold the Engram tables;
+# DeepSeek-V4.1-Flash-1214 Maya-S (IQ2_XXS) on one HIP GPU. Shards 4 and 5 hold the Engram tables;
 # the pack indexes all five shards and the matching vision and DSpark files in place.
 { maya, slotDir, ... }: let
   mayaShare = "${maya}/share/maya";
   ablateDir = "/models/maya/refusal-directions";
   ds4Dir = "/models/maya/DeepSeek-V4.1-Flash-1214";
-  ds4Pack = "${ds4Dir}/Maya-XS/maya-ds4";
+  ds4Pack = "${ds4Dir}/Maya-S/maya-ds4";
 in {
   id = "deepseek-v4.1-flash";
-  name = "DeepSeek-V4.1-Flash · Maya-XS";
+  name = "DeepSeek-V4.1-Flash · Maya-S";
   aliases = [
     "deepseek-v4-1-flash"
     "ds4"
@@ -15,7 +15,7 @@ in {
   ];
   paramsByID."deepseek-v4.1-flash-ablate".ablate = true;
   context = 1048576; # ~1.1 KB of caches per position
-  file = "deepseek-v4.1-flash-maya-xs.json";
+  file = "deepseek-v4.1-flash-maya-s.json";
   template = "enable_thinking";
   thinkingLevels = [
     "low"
@@ -61,8 +61,6 @@ in {
     reasoning_effort = "high";
 
     env = {
-      MAYA_DS4_UMA_HEADROOM_GIB = "4"; # Override Maya's 10% host-RAM margin for shared GPU memory.
-
       MAYA_DS4_SLOT_CAP = "32";
       MAYA_DS4_SLOT_GB = "512";
       MAYA_DS4_SLOT_DIR = "${slotDir}/ds4-1214"; # Keep the old checkpoint's slots intact for rollback.
