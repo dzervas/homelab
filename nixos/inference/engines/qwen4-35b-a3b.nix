@@ -7,7 +7,7 @@
 in {
   id = "qwen4-35b-a3b";
   name = "Qwen4 35B · GSQ-RCO IQ3 XXS";
-  aliases = [ "qwen4-35b" "qwen4" "small" ];
+  aliases = [ "qwen4-35b" "qwen4" ];
   paramsByID.qwen4-35b-a3b-ablate.ablate = true;
   context = 1048576;
   file = "qwen4-35b-a3b-gsq-rco-iq3-xxs.json";

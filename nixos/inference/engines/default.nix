@@ -15,8 +15,7 @@
   llamaModels = [
     (import ./gemma-4-12b-it.nix)
     (import ./clef-flash.nix)
-    (import ./muse-glimmer-1.5-30b.nix)
-  ];
+  ] ++ (import ./muse-glimmer-1.5-30b.nix);
   speech = callPackage ./audiocpp.nix {};
   mayaPrivacy = {
     # Clients cannot opt into answer/history retention, replay or server-side MCP.
@@ -106,6 +105,7 @@
   ++ map llamaEntry llamaModels
   ++ [
     (import ./qwen3.8-flash-next.nix { inherit slotDir; })
+    (callPackage ./nemochonk-nano-strigid.nix {})
   ]
   ++ (callPackage ./gufo.nix {});
   models = catalogModels ++ [ speech.model ];

@@ -10,13 +10,17 @@
         # model, at the same time until their memory usage is measured here.
         "deepseek-v4.1-flash-gufo"
         "qwen4-35b-a3b-gufo"
+        "nemochonk-nano-95b-a7b-strigid" # Its resident weights cannot coexist with DeepSeek.
       ];
     };
     small = {
       persistent = false;
       swap = false;
       exclusive = false;
-      members = [ "qwen4-35b-a3b" ];
+      members = [
+        "qwen4-35b-a3b"
+        "muse-glimmer-1.5-30b-ora"
+      ];
     };
     # Match the implicit group formerly assigned by llama-swap to the ungrouped Gemma.
     utility = {
@@ -37,7 +41,7 @@
   };
   preload = [
     "parakeet"
-    "muse-glimmer-1.5-30b"
+    "muse-glimmer-1.5-30b-ora"
     "clef-flash"
   ];
   members = lib.concatMap (group: group.members) (builtins.attrValues groups);

@@ -1,5 +1,5 @@
 {
-  outputs = { self, nixpkgs, deploy-rs, disko, ... }: let
+  outputs = { self, nixpkgs, deploy-rs, disko, strigid, ... }: let
     machines = {
       srv0 = {
         hostIndex = "150";
@@ -46,7 +46,8 @@
       llm0.role = "llm";
     };
 
-    inherit (import ./nixos/mkMachines.nix { inherit disko nixpkgs; }) mkMachines mkNode;
+    strigidPackage = strigid.packages.x86_64-linux.strigid;
+    inherit (import ./nixos/mkMachines.nix { inherit disko nixpkgs strigidPackage; }) mkMachines mkNode;
   in {
     # For a fresh install:
     # nixos-anywhere --flake .#local0 --target-host root@<host> --generate-hardware-config nixos-generate-config ./hosts/srv0.nix
@@ -64,7 +65,7 @@
     packages."x86_64-linux" = let
       overlay = import ./nixos/overlays;
       pkgs = nixpkgs.legacyPackages."x86_64-linux";
-    in overlay pkgs pkgs;
+    in overlay pkgs pkgs // { strigid = strigidPackage; };
   };
 
   inputs = {
@@ -78,5 +79,8 @@
 
     disko.url = "github:nix-community/disko";
     disko.inputs.nixpkgs.follows = "nixpkgs";
+
+    # Use upstream's gfx1151 build with its matching ROCm and patched ROCr.
+    strigid.url = "github:strigid-ai/strigid/v0.8.0?dir=engine";
   };
 }

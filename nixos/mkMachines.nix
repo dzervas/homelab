@@ -1,4 +1,4 @@
-{ disko, nixpkgs }: rec {
+{ disko, nixpkgs, strigidPackage }: rec {
   mkMachine = {
     hostName,
     # Only RKE2 nodes (and their wg0 mesh) need these
@@ -30,7 +30,10 @@
     };
 
     modules = [
-      { nixpkgs.overlays = [ (import ./overlays) ]; }
+      {
+        nixpkgs.overlays = [ (import ./overlays) ]
+          ++ nixpkgs.lib.optional (role == "llm") (_final: _prev: { strigid = strigidPackage; });
+      }
       disko.nixosModules.disko
     ]
     ++ nixpkgs.lib.optional rke2 ./rke2
