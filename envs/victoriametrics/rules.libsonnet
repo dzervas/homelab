@@ -52,6 +52,23 @@ local vmRule = vm.operator.v1beta1.vmRule;
       // models together: the exporter doesn't split cache or draft counts per model
       name: 'llm0',
       rules: [{
+        // llm0 pushes telemetry from its own vmagent. up == 0 catches scrape failures,
+        // while absent() catches a host/vmagent stall that stops samples entirely
+        alert: 'Llm0Unavailable',
+        expr: |||
+          (
+            up{instance="llm0",job="llama-swap"} == 0
+            or absent(up{instance="llm0",job="llama-swap"})
+            or absent(up{instance="llm0",job="node-exporter"})
+          )
+        |||,
+        'for': '30m',
+        labels: { severity: 'critical' },
+        annotations: {
+          summary: 'llm0 is unavailable or its telemetry is stale',
+          description: 'llm0 inference or node telemetry has been unavailable for 30m. https://grafana.vpn.dzerv.art/d/llm0/llm0',
+        },
+      }, {
         // A new session's first prompt is all uncached, but agent sessions resend the whole context every
         // turn, so over 3h of real use the cached share stays high even with a few fresh starts. Weighted by
         // tokens and only past 2M prompt tokens (~7 turns of a 280K context), so a burst of new or short
